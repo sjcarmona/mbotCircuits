@@ -180,5 +180,5 @@ function Sheet(canvas, scale, changed) {
   };
   return api;
 }
-root.Sheet = Object.assign(Sheet, { icon, symbol, LETTERS });
+root.Sheet = Object.assign(Sheet, { icon, symbol, LETTERS, lines: kind => SYMBOLS[kind] });
 })(window);

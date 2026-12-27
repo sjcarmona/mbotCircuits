@@ -35,6 +35,8 @@ a{color:var(--blue)}.scale{white-space:nowrap;display:flex;align-items:center;ga
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:8px;font-weight:700;text-decoration:none}.main.btn{color:var(--on)}.btn:not([href]){opacity:.45}
 details{margin-top:18px}summary{cursor:pointer;font-weight:700;min-height:44px;padding:10px 0}#code{margin-top:12px}
 textarea{width:100%;height:320px;font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:12px;white-space:pre}
+#seen{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}#seen:empty{display:none}#seen label{display:inline-flex;align-items:center;gap:6px;font-weight:700}#seen p{flex-basis:100%;margin:0}
+.key{list-style:none;padding:0}.key li{display:flex;align-items:center;gap:12px}.key svg{width:52px;height:38px;flex:none}
 ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </style></head><body>
 <header><h1>Drawing to Robot Path</h1>
@@ -45,7 +47,8 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <div class="row" role="group" aria-label="Where the drawing comes from"><button id="usePhoto" aria-pressed="true">From a photo</button><button id="useDraw" aria-pressed="false">Draw here</button></div>
 <div id="photoBox"><p class="soft" id="photoHint"></p>
 <canvas id="photo" aria-label="Photo of the drawing with four corner handles"></canvas>
-<div class="row"><button id="auto">Find corners again</button><button id="flip">Swap long and short side</button></div></div>
+<div class="row"><button id="auto">Find corners again</button><button id="flip">Swap long and short side</button></div>
+<details><summary>Symbols you can draw on paper</summary><ul class="key" id="key"></ul><p class="soft">Draw them in the line or next to it, about as big as a coin or larger, with a gap between neighbours. Keep the arrow next to the line, without touching it.</p></details></div>
 <div id="drawBox" hidden><p class="soft" id="drawHint"></p>
 <canvas id="draw" aria-label="Sheet to draw on"></canvas>
 <div class="row"><button id="pen" aria-pressed="true">Draw</button><button id="move" aria-pressed="false">Move</button><button id="undo">Undo</button><button id="remove">Delete</button><button id="clear">Clear all</button></div>
@@ -53,7 +56,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: light on"></button><button data-add="resistor" title="Resistor: drive slowly"></button><button data-add="battery" title="Battery: drive faster"></button><button data-add="switch" title="Switch: stop and wait for a clap or button B"></button></div></div></section>
 <section><h2>Robot path</h2><p class="soft">The robot follows one continuous line, not a whole sketch. Tap the line where it should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
-<p id="facts" aria-live="polite"></p><div class="note" id="note" role="status"></div>
+<p id="facts" aria-live="polite"></p><div id="seen" role="group" aria-label="Symbols found in the photo"></div><div class="note" id="note" role="status"></div>
 <div class="row"><button id="drive" class="main">Test drive on screen</button><button id="rev">Reverse direction</button></div></section>
 </div>
 <div class="set">
@@ -83,12 +86,12 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=10"></script>
-<script src="draw.js?v=2"></script>
+<script src="reader.js?v=11"></script>
+<script src="draw.js?v=3"></script>
 <script>
 {
 const $ = id => document.getElementById(id), R = window.Reader;
-const S = { img: null, bmp: null, sample: true, corners: null, found: true, flip: false, flat: null, traced: null, start: 0, reverse: false, moves: null, mode: 'photo' };
+const S = { img: null, bmp: null, sample: true, corners: null, found: true, flip: false, flat: null, traced: null, start: 0, reverse: false, moves: null, mode: 'photo', symbols: [], fixed: [] };
 const pc = $('photo'), px = pc.getContext('2d'), qc = $('path'), qx = qc.getContext('2d');
 const INK = '#1746d1', GO = '#e0301e';
 
@@ -111,6 +114,26 @@ const HINTS = {
   battery: 'Battery: the robot drives faster for 30 cm. Put it next to the line.',
   switch: 'Switch: the robot stops and waits for a clap, a loud noise or button B. Put it next to the line.'
 };
+const KEY = { arrow: 'Start here and drive this way', bulb: 'Light on for 30 cm', resistor: 'Half speed for 30 cm', battery: 'Faster for 30 cm', switch: 'Stop and wait for a clap or button B' };
+$('key').innerHTML = Object.keys(KEY).map(k => `<li>${Sheet.icon(k)}<span>${KEY[k]}</span></li>`).join('');
+// Arrow and symbols, drawn on the page or recognized in the photo
+const symbolsNow = () => S.mode === 'draw' ? sheet.symbols : S.symbols.filter(s => Sheet.LETTERS[s.kind]);
+const arrowNow = () => S.mode === 'draw' ? sheet.arrow : S.symbols.find(s => s.kind === 'arrow');
+// The list under the path, to correct what was recognized
+function showSymbols() {
+  const box = $('seen'), names = { arrow: 'Start arrow', bulb: 'Bulb', resistor: 'Resistor', battery: 'Battery', switch: 'Switch', none: 'Not a symbol' };
+  box.textContent = '';
+  if (S.mode === 'draw' || !S.symbols.length) return;
+  const p = document.createElement('p'); p.className = 'soft'; p.textContent = 'Found in the photo. Change what is wrong.'; box.append(p);
+  S.symbols.forEach((s, i) => {
+    const l = document.createElement('label'), c = document.createElement('select');
+    if (!s.kind) c.add(new Option('Not recognized', ''));
+    for (const k in names) c.add(new Option(names[k], k));
+    c.value = s.kind;
+    c.onchange = () => { S.fixed = S.fixed.filter(f => R.dist([f.x, f.y], [s.x, s.y]) >= 6); S.fixed.push({ x: s.x, y: s.y, kind: c.value }); trace(i); };
+    l.append(`${i + 1}`, c); box.append(l);
+  });
+}
 function drawButtons() {
   $('pen').setAttribute('aria-pressed', sheet.tool === 'pen'); $('move').setAttribute('aria-pressed', sheet.tool === 'move');
   $('undo').disabled = !sheet.canUndo; $('remove').disabled = !sheet.picked; $('clear').disabled = sheet.empty;
@@ -151,9 +174,9 @@ const arrowSpot = () => S.moves ? besidePath(0, 16) : {};
 const symbolSpot = () => S.moves ? { ...besidePath([.25, .5, .75, .12, .37, .62, .87][sheet.symbols.length % 7], 20), a: 0 } : {};
 // Where along the path each symbol works: cm on the floor from the start, and its letter for the robot
 function findActions() {
-  if (S.mode !== 'draw' || !S.moves) return [];
+  if (!S.moves) return [];
   const k = num('scale', 1, 20, 3) / 10, l = S.moves.track;
-  return sheet.symbols.map(s => {
+  return symbolsNow().map(s => {
     const p = [s.x * k, s.y * k]; let best = null, run = 0;
     for (let i = 1; i < l.length; i++) {
       const [a, b] = [l[i - 1], l[i]], d = R.dist(a, b), t = d ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
@@ -166,7 +189,7 @@ function findActions() {
 }
 // Start next to the arrow and drive the way it points
 function followArrow() {
-  const w = S.mode === 'draw' && sheet.arrow, t = S.traced;
+  const w = arrowNow(), t = S.traced;
   if (!w || !t.ok) return;
   const l = t.line, n = l.length, i = R.nearest(l, [w.x, w.y]), g = j => t.closed ? l[(j + n) % n] : l[Math.min(n - 1, Math.max(0, j))];
   const p = g(i - 4), q = g(i + 4), back = (q[0] - p[0]) * Math.cos(w.a) + (q[1] - p[1]) * Math.sin(w.a) < 0;
@@ -174,14 +197,14 @@ function followArrow() {
 }
 
 function usePhoto(img, sample) {
-  S.img = img; S.sample = sample; S.flip = false;
+  S.img = img; S.sample = sample; S.flip = S.reverse = false; S.fixed = [];
   S.bmp = document.createElement('canvas'); S.bmp.width = img.width; S.bmp.height = img.height;
   S.bmp.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
   pc.width = img.width; pc.height = img.height;
   findCorners();
 }
 function findCorners() {
-  const f = R.findSheet(S.img); S.corners = f.corners; S.found = f.found;
+  const f = R.findSheet(S.img); S.fixed = []; S.corners = f.corners; S.found = f.found;
   drawPhoto(); read();
 }
 function drawPhoto() {
@@ -210,13 +233,25 @@ function read() {
   S.flatCv.getContext('2d').putImageData(new ImageData(S.flat.data, S.flat.width, S.flat.height), 0, 0);
   trace();
 }
-function trace() {
-  S.traced = R.traceLine(S.mode === 'draw' ? S.ink : R.findInk(S.flat, num('ink', 8, 50, 22) / 100), S.flat.width, S.flat.height);
+let job = 0;
+function trace(focus) {
+  clearTimeout(job);
+  if (S.mode === 'draw') { S.traced = R.traceLine(S.ink, S.flat.width, S.flat.height); return traced(); }
+  // Reading a photo takes a moment, so first let the page show that
+  stop(); $('facts').textContent = 'Reading the drawing…'; $('note').textContent = '';
+  job = setTimeout(() => {
+    const { width: w, height: h } = S.flat, q = R.findSymbols(R.findInk(S.flat, num('ink', 8, 50, 22) / 100), w, h, S.fixed);
+    S.symbols = q.symbols; S.traced = R.traceLine(q.ink, w, h);
+    traced();
+    if (focus >= 0) $('seen').querySelectorAll('select')[focus]?.focus();
+  }, 40);
+}
+function traced() {
   S.start = S.traced.ok && S.traced.closed ? R.easyStart(S.traced.line) : 0;
-  followArrow();
-  plan();
+  showSymbols(); followArrow(); plan();
 }
 function plan() {
+  if (!S.traced) return;
   stop(); save();
   const t = S.traced, scale = num('scale', 1, 20, 3), tol = [3, 2.2, 1.6, 1.2, .8, .5][num("tol", 1, 6, 4) - 1];
   $('scaleHint').textContent = `10 cm on paper = ${+(10 * scale).toFixed(1)} cm on the floor`;
@@ -237,7 +272,7 @@ function plan() {
   const notes = [];
   if (t.gap > 3) notes.push(`The ends were ${Math.round(t.gap)} mm apart, so I joined them.`);
   if (t.skipped.length) notes.push('The red parts are left out, because the robot can only follow one line.');
-  if (t.others) notes.push('I used the largest drawing and ignored the others.');
+  if (S.mode === 'draw' ? t.others : S.symbols.some(s => !s.kind)) notes.push('I used the largest drawing and ignored the others.');
   if (!smooth && m.moves.length > 60) notes.push('That is a lot of moves, and small errors add up. Try less path detail.');
   if (Math.max(m.widthCm, m.heightCm) < 40) notes.push('This is small for the robot. Try a larger scale.');
   $('note').textContent = notes.join(' ');
@@ -253,10 +288,17 @@ function link() {
   $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : '';
 }
 function drawPath(robot) {
+  if (!S.flat) return;
   const f = S.flat, k = R.PPM; qc.width = f.width; qc.height = f.height;
   qx.drawImage(S.flatCv, 0, 0); qx.fillStyle = '#ffffff8c'; qx.fillRect(0, 0, f.width, f.height);
+  const u = qc.width / (qc.clientWidth || 500);
+  if (S.mode !== 'draw') S.symbols.forEach((q, i) => { // frame and number of everything found in the photo
+    const e = 2 * k, x = q.x * k - q.w * k / 2 - e, y = q.y * k - q.h * k / 2 - e;
+    qx.setLineDash([6 * u, 5 * u]); qx.lineWidth = 1.5 * u; qx.strokeStyle = q.kind && q.kind !== 'none' ? INK : '#777'; qx.strokeRect(x, y, q.w * k + 2 * e, q.h * k + 2 * e); qx.setLineDash([]);
+    qx.fillStyle = qx.strokeStyle; qx.font = `700 ${15 * u}px system-ui,sans-serif`; qx.textBaseline = 'top'; qx.fillText(i + 1, x + 4 * u, y + 3 * u);
+  });
   if (!S.moves) return;
-  const u = qc.width / (qc.clientWidth || 500), s = 10 * k / num('scale', 1, 20, 3), m = S.moves;
+  const s = 10 * k / num('scale', 1, 20, 3), m = S.moves;
   const poly = (ps, z, c, w) => { qx.beginPath(); ps.forEach((p, i) => qx[i ? 'lineTo' : 'moveTo'](p[0] * z, p[1] * z)); qx.lineWidth = w * u; qx.strokeStyle = c; qx.lineJoin = qx.lineCap = 'round'; qx.stroke(); };
   for (const p of S.traced.skipped) poly(p, k, GO, 4);
   poly(m.track, s, INK, 3.5);
@@ -315,7 +357,7 @@ $('rev').onclick = () => { if (S.traced.closed) S.reverse = !S.reverse; else S.s
 $('auto').onclick = findCorners;
 $('flip').onclick = () => { S.flip = !S.flip; read(); };
 $('paper').onchange = read;
-$('ink').onchange = trace;
+$('ink').onchange = () => trace();
 $('style').onchange = $('speed').onchange = $('smoothness').onchange = $('obstacle').onchange = $('begin').onchange = plan;
 $('send').addEventListener('click', link);
 for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
@@ -338,14 +380,18 @@ $('file').onchange = e => {
     c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
     if (S.mode === 'draw') setMode('photo');
-    S.reverse = false; usePhoto(x.getImageData(0, 0, c.width, c.height), false);
+    usePhoto(x.getImageData(0, 0, c.width, c.height), false);
   };
   im.onerror = () => { URL.revokeObjectURL(url); $('photoHint').textContent = 'This browser cannot open that photo. If it is a HEIC file from an iPhone, export it as JPEG first, or open this page in Safari.'; };
   im.src = url; e.target.value = '';
 };
 let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (S.mode === 'draw') sheet.paint(); else drawPhoto(); if (!raf) drawPath(); }); });
 
-usePhoto(R.pretendPhoto([R.curve([[50, 60], [110, 35], [170, 60], [230, 40], [255, 95], [215, 130], [235, 170], [160, 180], [120, 140], [70, 175], [35, 120]], true)]), true);
+// The example: a circuit with all four symbols in the line, and a start arrow
+const put = (kind, x, y, a, size) => Sheet.lines(kind).map(l => l.map(([p, q]) => [x + size * (p * Math.cos(a) - q * Math.sin(a)), y + size * (p * Math.sin(a) + q * Math.cos(a))]));
+usePhoto(R.pretendPhoto([[[117.5, 45], [45, 47], [43, 87.5]], [[152.5, 45], [250, 42], [252, 82.5]], [[252, 117.5], [250, 160], [172.5, 161]], [[137.5, 161], [45, 163], [43, 122.5]],
+  ...put('resistor', 135, 45, 0, 1.17), ...put('bulb', 252, 100, Math.PI / 2, 1.17), ...put('switch', 155, 161, 0, 1.17), ...put('battery', 43, 105, Math.PI / 2, 1.17),
+  [[80, 185], [115, 185]], [[105, 178], [115, 185], [105, 192]]], { pen: 3 }), true);
 try { sheet.load(localStorage.getItem('drawing-path-sheet') || '[]'); if (localStorage.getItem('drawing-path-mode') === 'draw') setMode('draw'); } catch {}
 }
 </script></body></html>

@@ -1,5 +1,5 @@
 // Turns a photo of a drawing into robot moves. No libraries, no page code.
-// Order of work: findSheet -> flatten -> findInk -> traceLine -> makeMoves
+// Order of work: findSheet -> flatten -> findInk -> traceLine -> findSymbols -> makeMoves
 (function (root) {
 'use strict';
 const PPM = 3; // pixels per millimetre in the flattened sheet
@@ -309,7 +309,297 @@ function smooth(l, closed, sigma) {
   });
 }
 
-// ---------- 5. Turn the line into "turn, then drive" moves ----------
+// ---------- 5. Recognize the start arrow and the symbols next to the line ----------
+// Each symbol is compared with a few examples of every kind, in all directions. The idea comes
+// from the $P recognizer of the University of Washington: a drawing is just a cloud of points,
+// so it does not matter in which order, or in how many strokes, it was drawn.
+const CLOUD = 72, ROUGH = 24;
+const EXAMPLES = (() => {
+  const ring = (x, y, r) => Array.from({ length: 41 }, (_, i) => [x + r * Math.cos(i * Math.PI / 20), y + r * Math.sin(i * Math.PI / 20)]);
+  const leads = (a, b) => b > a ? [[[-b, 0], [-a, 0]], [[a, 0], [b, 0]]] : [];
+  const zigzag = (n, high) => [Array.from({ length: n + 2 }, (_, i) => [-10 + 20 * i / (n + 1), !i || i > n ? 0 : i % 2 ? -high : high])];
+  const list = [], add = (kind, ...lines) => list.push({ kind, lines });
+  for (const l of [0, 5, 11]) {
+    add('bulb', ...leads(9, 9 + l), ring(0, 0, 9), [[-6.4, -6.4], [6.4, 6.4]], [[-6.4, 6.4], [6.4, -6.4]]);
+    for (const [n, high] of [[3, 6], [4, 5], [5, 7], [6, 4], [6, 7], [8, 5]]) add('resistor', ...leads(10, 10 + l), ...zigzag(n, high));
+    add('resistor', ...leads(10, 10 + l), [[-10, -4], [10, -4], [10, 4], [-10, 4], [-10, -4]]);
+    for (const [gap, long, short] of [[2.5, 9, 4.5], [4, 8, 4], [2, 7, 4.5]])
+      add('battery', ...leads(gap, gap + l * 1.2), [[-gap, -long], [-gap, long]], [[gap, -short], [gap, short]]);
+    for (const [x, y] of [[7, -8], [8, -5], [4, -10]]) {
+      if (l) add('switch', ...leads(8, 8 + l), [[-8, 0], [x, y]]);
+      add('switch', ...leads(9, 9 + l), ring(-8, 0, 1.3), ring(8, 0, 1.3), [[-8, 0], [x, y]]);
+    }
+  }
+  for (const head of [5, 8, 11]) for (const wide of [.7, 1]) add('arrow', [[-15, 0], [15, 0]], [[15 - head, -head * wide], [15, 0], [15 - head, head * wide]]);
+  for (const [head, wide, body] of [[14, 10, 4], [12, 8, 3], [16, 12, 6]])
+    add('arrow', [[18, 0], [18 - head, -wide], [18 - head, -body], [-18, -body], [-18, body], [18 - head, body], [18 - head, wide], [18, 0]]);
+  add('arrow', [[-15, 0], [6, 0]], [[6, -7], [15, 0], [6, 7], [6, -7]]);
+  // Every example in 24 directions, 15 degrees apart. A switch can also be mirrored.
+  return list.flatMap(({ kind, lines }) => {
+    const c = cloud(lines.flatMap(l => resample(l, false, .25)), CLOUD);
+    return (kind === 'switch' ? [c, c.map((v, i) => i % 2 ? -v : v)] : [c]).map(q => ({ kind, cloud: q, rough: Array.from({ length: 24 }, (_, i) => turned(q.slice(0, 2 * ROUGH), i * Math.PI / 12)) }));
+  });
+})();
+// Evenly spread points around 0, 0, all brought to the same size
+function cloud(pts, n) {
+  // Take the point farthest from all points taken so far, again and again
+  const far = new Float64Array(pts.length).fill(Infinity), out = [];
+  for (let k = 0, at = 0; k < n; k++) {
+    const p = pts[at]; out.push(p);
+    let best = -1;
+    for (let i = 0; i < pts.length; i++) {
+      const d = (pts[i][0] - p[0]) ** 2 + (pts[i][1] - p[1]) ** 2;
+      if (d < far[i]) far[i] = d;
+      if (far[i] > best) { best = far[i]; at = i; }
+    }
+  }
+  const x = out.reduce((s, p) => s + p[0], 0) / n, y = out.reduce((s, p) => s + p[1], 0) / n;
+  const size = Math.sqrt(out.reduce((s, p) => s + (p[0] - x) ** 2 + (p[1] - y) ** 2, 0) / n) || 1;
+  return Float64Array.from(out.flatMap(p => [(p[0] - x) / size, (p[1] - y) / size]));
+}
+// Clouds are kept as one flat list, x0, y0, x1, y1, ..., because that is much quicker
+function turned(q, a) {
+  const c = Math.cos(a), s = Math.sin(a), o = new Float64Array(q.length);
+  for (let i = 0; i < q.length; i += 2) { o[i] = q[i] * c - q[i + 1] * s; o[i + 1] = q[i] * s + q[i + 1] * c; }
+  return o;
+}
+// How badly two clouds fit: 0 is perfect. Stops early when it is surely worse than `limit`.
+const NEAR = new Float64Array(CLOUD);
+function misfit(p, t, limit) {
+  const n = p.length, most = limit * n / 2;
+  let one = 0, two = 0;
+  NEAR.fill(Infinity);
+  for (let i = 0; i < n; i += 2) {
+    const x = p[i], y = p[i + 1]; let m = Infinity;
+    for (let j = 0; j < n; j += 2) {
+      const dx = x - t[j], dy = y - t[j + 1], d = dx * dx + dy * dy;
+      if (d < m) m = d;
+      if (d < NEAR[j >> 1]) NEAR[j >> 1] = d;
+    }
+    one += Math.sqrt(m);
+    if (one > most) return Infinity;
+  }
+  for (let j = 0; j < n / 2; j++) two += Math.sqrt(NEAR[j]);
+  return Math.max(one, two) / n * 2;
+}
+// What a kind must look like besides its outline: separate parts, closed areas and loose line ends
+const RULES = {
+  bulb: s => s.holes >= 3,                                    // a circle with a cross inside
+  battery: s => s.parts >= 2 && !s.holes,                     // two plates that do not touch
+  switch: s => s.parts >= 2 && s.holes <= 2,                  // an open contact
+  resistor: s => s.parts <= 2 && (s.holes && s.holes <= 2 && s.even || s.holes <= 4 && s.ends <= 3 && s.wavy), // one zigzag, or a box
+  arrow: s => s.parts <= 2 && s.holes <= 1 && !s.even && (s.holes || s.filled || s.ends >= 3) // a line needs a head
+};
+const GOOD_FIT = .16, CLEAR = .012; // above GOOD_FIT, or this close to another kind: not recognized
+// Length of a thinned line in pixels
+function lineLength(pts) {
+  const has = new Set(pts.map(p => p[1] * 9999 + p[0])), at = (x, y) => has.has(y * 9999 + x);
+  let l = 0;
+  for (const [x, y] of pts) {
+    l += at(x + 1, y) + at(x, y + 1);
+    if (at(x + 1, y + 1) && !at(x + 1, y) && !at(x, y + 1)) l += Math.SQRT2;
+    if (at(x - 1, y + 1) && !at(x - 1, y) && !at(x, y + 1)) l += Math.SQRT2;
+  }
+  return l;
+}
+// inLine: how wide the window is, for a symbol in the line
+function recognize(pts, facts, inLine) {
+  const p = cloud(pts, CLOUD), best = {}, tries = {};
+  facts.even = misfit(p, turned(p, Math.PI), 9) < .1; // looks the same upside down
+  // In a window, a plain line is as long as the window is wide, also around a corner
+  facts.wavy = lineLength(pts) > 1.25 * (inLine || Math.hypot(...[0, 1].map(k => { let a = Infinity, b = -Infinity; for (const q of pts) { a = Math.min(a, q[k]); b = Math.max(b, q[k]); } return b - a; })));
+  const kinds = Object.keys(RULES).filter(k => RULES[k](facts) && (!inLine || k !== 'arrow'));
+  if (!kinds.length) return { kind: '', fit: 1, best, facts };
+  // First a rough comparison with few points, then a precise one for the most promising
+  const rough = p.slice(0, 2 * ROUGH);
+  for (const e of EXAMPLES) if (kinds.includes(e.kind)) {
+    const l = tries[e.kind] ||= [];
+    e.rough.forEach((t, i) => { const f = misfit(rough, t, l.length < 5 ? 9 : l[4].f); if (f < 9 && (l.length < 5 || f < l[4].f)) { l.push({ f, e, i }); l.sort((x, y) => x.f - y.f); l.length = Math.min(l.length, 5); } });
+  }
+  for (const kind in tries) {
+    const b = best[kind] = { kind, fit: Infinity };
+    const attempt = (e, a) => { const f = misfit(p, turned(e.cloud, a), b.fit); if (f < b.fit) Object.assign(b, { fit: f, a, e }); };
+    for (const { e, i } of tries[kind]) attempt(e, i * Math.PI / 12);
+    for (const d of [Math.PI / 24, Math.PI / 48]) { const m = b.a; attempt(b.e, m - d); attempt(b.e, m + d); }
+  }
+  const [first, second] = Object.values(best).sort((x, y) => x.fit - y.fit);
+  return { kind: first.fit < GOOD_FIT && (!second || second.fit - first.fit > CLEAR) ? first.kind : '', a: first.a, fit: first.fit, best, facts };
+}
+// The loose ends of a thinned line, without the short spurs that a thick pen leaves at sharp corners
+function looseEnds(sk, w, pen) {
+  const ring = [-w, 1 - w, 1, w + 1, w, w - 1, -1, -w - 1], fork = i => ring.filter((d, k) => !sk[i + d] && sk[i + ring[(k + 1) % 8]]).length, out = [];
+  for (let i = 0; i < sk.length; i++) if (sk[i] && fork(i) === 1) {
+    const seen = new Set([i]); let at = i;
+    while (at !== undefined && fork(at) < 3 && seen.size < 1.3 * pen + 2) { at = [-w, 1, w, -1, ...ring].map(d => at + d).find(j => sk[j] && !seen.has(j)); seen.add(at); }
+    if (at === undefined || fork(at) < 3) out.push(i);
+  }
+  return out;
+}
+// ink: everything that is not the line. Returns kind ('' = not recognized), middle, direction and frame, in mm.
+function symbolsBeside(ink, w, h, minPen) {
+  const m = close(ink, w, h, 1), { label, list } = components(m, w, h, true);
+  const edge = list.map(() => []); // outline pixels, enough to measure distances
+  for (let i = 0; i < m.length; i++) if (m[i] && !(m[i - 1] && m[i + 1] && m[i - w] && m[i + w])) edge[label[i] - 1].push([i % w, (i / w) | 0]);
+  const parts = list.filter(c => c.area > 1.5 * PPM * PPM && Math.hypot(c.x1 - c.x0, c.y1 - c.y0) > 1.5 * PPM);
+  const frame = g => ({ x0: Math.min(...g.map(c => c.x0)), y0: Math.min(...g.map(c => c.y0)), x1: Math.max(...g.map(c => c.x1)), y1: Math.max(...g.map(c => c.y1)) });
+  const size = g => { const f = frame(g); return Math.hypot(f.x1 - f.x0, f.y1 - f.y0) / PPM; };
+  const apart = (a, b, max) => { // smallest distance in mm, or Infinity when surely above max
+    if (Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1) > max * PPM) return Infinity;
+    let d = Infinity;
+    for (const p of edge[a.id - 1]) for (const q of edge[b.id - 1]) d = Math.min(d, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2);
+    return Math.sqrt(d) / PPM;
+  };
+  const group = (cs, max) => { // put parts together that are at most max mm apart
+    const left = new Set(cs), out = [];
+    for (const c of cs) if (left.delete(c)) {
+      const g = [c];
+      for (let i = 0; i < g.length; i++) for (const o of [...left]) if (apart(g[i], o, max) <= max) { left.delete(o); g.push(o); }
+      out.push(g);
+    }
+    return out;
+  };
+  const look = g => {
+    const f = frame(g), W = f.x1 - f.x0 + 5, H = f.y1 - f.y0 + 5, ids = new Set(g.map(c => c.id)), a = new Uint8Array(W * H);
+    let area = 0;
+    for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (ids.has(label[y * w + x])) { a[(y - f.y0 + 2) * W + x - f.x0 + 2] = 1; area++; }
+    const sk = thin(a, W, H); let pts = [];
+    for (let i = 0; i < sk.length; i++) if (sk[i]) pts.push([i % W + f.x0 - 2, ((i / W) | 0) + f.y0 - 2]);
+    const ends = looseEnds(sk, W, area / pts.length).length;
+    const holes = components(a.map(v => v ? 0 : 1), W, H, false).list.filter(c => !c.edge && c.area > 1.5 * PPM * PPM).length;
+    // A shape that is coloured in has no line to follow, so take its outline
+    if (area / pts.length < minPen) return null; // a smudge, or something showing through the paper
+    const filled = area / pts.length > .16 * size(g) * PPM;
+    if (filled) pts = g.flatMap(c => edge[c.id - 1]);
+    return pts.length < 12 ? null : { ...recognize(pts, { holes, ends, filled, parts: g.length }), ids: g.map(c => c.id), x: (f.x0 + f.x1 + 1) / 2 / PPM, y: (f.y0 + f.y1 + 1) / 2 / PPM, w: (f.x1 - f.x0 + 1) / PPM, h: (f.y1 - f.y0 + 1) / PPM };
+  };
+  const read = (cs, steps) => group(cs, steps[0]).flatMap(g => {
+    const fits = size(g) >= 9 && size(g) <= 70, all = fits ? look(g) : null;
+    if ((all && all.kind) || g.length < 2 || steps.length < 2) return all ? [all] : [];
+    // Not recognized as a whole: perhaps these are two symbols close together
+    const some = read(g, steps.slice(1));
+    return some.some(s => s.kind) || !all ? some : [all];
+  });
+  const found = read(parts, [9, 6, 3.5]);
+  for (const s of found) { const ids = new Set(s.ids); s.wipe = i => ids.has(label[i]); s.r = Math.hypot(s.w, s.h) / 2; }
+  return found;
+}
+
+// Symbols that are drawn in the line itself, as in a real circuit diagram.
+// Look through a round window at every place with more ink than a plain line has, and at every gap.
+function symbolsInLine(ink, w, h) {
+  const m = close(ink, w, h, 1), sk = thin(m, w, h), px = [];
+  let area = 0;
+  for (let i = 0; i < m.length; i++) { area += m[i]; if (sk[i]) px.push([i % w, (i / w) | 0]); }
+  if (!px.length) return [];
+  const pen = area / px.length, ends = looseEnds(sk, w, 2 * pen).map(i => [i % w, (i / w) | 0]); // the strokes of a zigzag run together at its points
+  const holes = components(m.map(v => v ? 0 : 1), w, h, false).list.filter(c => !c.edge && c.area > 1.5 * PPM * PPM && c.area < 500 * PPM * PPM).map(c => [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]);
+  const within = (ps, c, r) => ps.filter(p => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 < r * r);
+  const middle = ps => [0, 1].map(k => ps.reduce((s, p) => s + p[k], 0) / ps.length);
+  const pieces = (c, r) => { // separate pieces of ink in the window
+    const W = Math.ceil(2 * r) + 3, a = new Uint8Array(W * W), x0 = Math.round(c[0] - r) - 1, y0 = Math.round(c[1] - r) - 1;
+    for (let y = 1; y < W - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const X = x + x0, Y = y + y0;
+      if (X >= 0 && Y >= 0 && X < w && Y < h && m[Y * w + X] && (X - c[0]) ** 2 + (Y - c[1]) ** 2 < r * r) a[y * W + x] = 1;
+    }
+    return components(a, W, W, true).list.filter(q => q.area > 2 * pen * pen).length;
+  };
+  const gaps = [];
+  for (const a of ends) { // from a loose end to other ink nearby
+    const to = [];
+    for (const b of px) { const d = dist(a, b); if (d > 3 * PPM && d < 30 * PPM && !to.some(t => dist(t, b) < 5 * PPM)) to.push(b); }
+    gaps.push(...to.map(b => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]));
+  }
+  const found = [], done = new Set();
+  for (const r of [7, 9, 11.5, 14.5, 18, 22].map(v => v * PPM)) {
+    const spots = [...px.filter((_, i) => i % 7 === 0).filter(c => within(px, c, r).length > 1.4 * 2 * r).map(c => [c, 4]), ...gaps.flatMap(c => [[c, 0], [c, 2]])];
+    for (let [c, moves] of spots) {
+      for (let k = 0; k < moves; k++) { const ps = within(px, c, r); if (ps.length < 12) break; c = middle(ps); }
+      const key = [r, ...c.map(v => Math.round(v / (6 + r / 8)))].join();
+      if (done.has(key)) continue; done.add(key);
+      const ps = within(px, c, r);
+      if (ps.length < .9 * 2 * r) continue;
+      const rim = []; // where lines cross the edge of the window
+      for (const q of ps) if (dist(q, c) > r - 2 && !rim.some(o => dist(o, q) < pen + 2)) rim.push(q);
+      const facts = { holes: within(holes, c, r).length, parts: pieces(c, r), filled: false,
+        ends: within(ends, c, r).length + rim.length };
+      const s = recognize(ps, facts, 2 * r);
+      if (s.kind) found.push({ ...s, x: c[0] / PPM, y: c[1] / PPM, r: r / PPM, w: 2 * r / PPM, h: 2 * r / PPM, extra: ps.length - 2 * r });
+    }
+  }
+  const out = [];
+  for (const s of found.sort((a, b) => a.fit - b.fit)) {
+    if (out.some(o => dist([o.x, o.y], [s.x, s.y]) < Math.max(o.r, s.r, (o.r + s.r) * .8))) continue;
+    // The best window can hold only a part of the symbol: also look at the others that fit nearly as well
+    const more = found.filter(o => o.kind === s.kind && o.fit < s.fit + .04 && dist([o.x, o.y], [s.x, s.y]) < o.r * .6);
+    const b = { ...more.reduce((a, b) => (s.kind === 'switch' ? b.r > a.r : b.extra > a.extra) ? b : a, s) };
+    // Then make it just as large that only plain line comes in and goes out. The arm of a switch is plain line too.
+    if (s.kind !== 'switch') {
+      const far = px.map(p => dist(p, [b.x * PPM, b.y * PPM]) / PPM), plain = r => far.filter(d => d > r && d <= r + 2.5).length < 2.6 * 2.5 * PPM;
+      while (b.r > 6 && plain(b.r - 2.5)) b.r--;
+      for (let i = 0; i < 12 && !plain(b.r); i++) b.r++;
+    }
+    b.r++; b.w = b.h = 2 * b.r; out.push(b);
+  }
+  return out;
+}
+
+// Finds everything, and gives back the ink without the symbols, with the line closed where they were.
+// fixed: corrections by the user, [{x, y, kind}], where kind 'none' means: this is part of the line.
+function findSymbols(ink, w, h, fixed = []) {
+  let left = ink.slice();
+  const rest = () => { // all but the largest drawing, and how thick its pen was
+    const m = close(left, w, h, 4), { label, list } = components(m, w, h, true), size = c => Math.hypot(c.x1 - c.x0, c.y1 - c.y0);
+    const main = list.reduce((a, b) => !a || size(b) > size(a) ? b : a, null), only = m.map((a, i) => main && label[i] === main.id ? 1 : 0);
+    let area = 0, len = 0;
+    for (const v of only) area += v;
+    for (const v of thin(only, w, h)) len += v;
+    return { others: left.map((a, i) => a && !only[i] ? 1 : 0), only, pen: area / (len || 1) };
+  };
+  const right = s => { const f = fixed.find(f => dist([f.x, f.y], [s.x, s.y]) < 6); return f ? { ...s, kind: f.kind } : s; };
+  const wipe = s => { for (let i = 0; i < left.length; i++) if (left[i] && s.wipe(i)) left[i] = 0; };
+  const out = [], first = rest();
+  const alone = (s, mm) => { // is the line at least this far away?
+    const x0 = (s.x - s.w / 2 - mm) * PPM, x1 = (s.x + s.w / 2 + mm) * PPM, y0 = (s.y - s.h / 2 - mm) * PPM, y1 = (s.y + s.h / 2 + mm) * PPM;
+    for (let y = Math.max(0, y0 | 0); y < Math.min(h, y1); y++) for (let x = Math.max(0, x0 | 0); x < Math.min(w, x1); x++) if (first.only[y * w + x]) return false;
+    return true;
+  };
+  for (const s of symbolsBeside(first.others, w, h, first.pen * .5)) {
+    // A symbol close to the line may be a part of the circuit, and any other shape even more so
+    if (s.kind !== 'arrow' && !alone(s, s.kind ? 9 : 15)) continue;
+    if (s.kind || Math.max(s.w, s.h) > 16) out.push(right(s));
+    wipe(s);
+  }
+  const pen = first.pen, inLine = symbolsInLine(left, w, h).map(right);
+  for (const s of inLine) if (s.kind !== 'none') wipe({ wipe: i => ((i % w) - s.x * PPM) ** 2 + (((i / w) | 0) - s.y * PPM) ** 2 < (s.r * PPM) ** 2 });
+  // The tip of a switch or battery plate can stick out of the window: remove such crumbs
+  const crumbs = components(left, w, h, true), tiny = new Set(crumbs.list.filter(c => Math.hypot(c.x1 - c.x0, c.y1 - c.y0) < 10 * PPM && inLine.some(s => s.kind !== 'none' && dist([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2], [s.x * PPM, s.y * PPM]) < (s.r + 8) * PPM)).map(c => c.id));
+  wipe({ wipe: i => tiny.has(crumbs.label[i]) });
+  const sk = thin(close(left, w, h, 1), w, h), ends = new Set(looseEnds(sk, w, pen).map(i => [i % w, (i / w) | 0]));
+  for (const s of inLine) {
+    out.push(s);
+    if (s.kind === 'none') continue;
+    // Join the two ends of the line on both sides of the symbol
+    const c = [s.x * PPM, s.y * PPM], r = s.r * PPM, near = [...ends].filter(e => dist(e, c) < r + 12 * PPM), cut = near.filter(e => dist(e, c) < r + pen);
+    let best = null;
+    for (const a of near) for (const b of near) if (a !== b) {
+      const both = cut.includes(a) && cut.includes(b), A = dist(a, c), B = dist(b, c), turn = ((a[0] - c[0]) * (b[0] - c[0]) + (a[1] - c[1]) * (b[1] - c[1])) / (A * B || 1);
+      if (!both && turn > -.17) continue;
+      const score = turn + (A + B - 2 * r) / (10 * PPM);
+      if (!best || score < best.score) best = { score, a, b };
+    }
+    if (!best) continue;
+    ends.delete(best.a); ends.delete(best.b);
+    for (const [x, y] of resample([best.a, best.b], false, 1)) for (let j = -pen / 2; j <= pen / 2; j++) for (let i = -pen / 2; i <= pen / 2; i++) if (i * i + j * j <= pen * pen / 4) left[Math.round(y + j) * w + Math.round(x + i)] = 1;
+  }
+  // What is left beside the line now: symbols close to it, and shapes that are not recognized
+  for (const s of symbolsBeside(rest().others, w, h, pen * .5)) if (s.kind || Math.max(s.w, s.h) > 16) {
+    if (inLine.some(o => o.kind !== 'none' && dist([o.x, o.y], [s.x, s.y]) < o.r + s.r)) continue; // a rest of that symbol
+    out.push(right(s)); if (s.kind) wipe(s);
+  }
+  return { ink: left, symbols: out.sort((a, b) => a.y - b.y || a.x - b.x).map(({ kind, x, y, w, h, a }) => ({ kind, x, y, w, h, a })) };
+}
+
+// ---------- 6. Turn the line into "turn, then drive" moves ----------
 function simplify(l, tol) { // Douglas-Peucker
   if (l.length < 3) return l;
   const a = l[0], b = l[l.length - 1], d = dist(a, b);
@@ -456,5 +746,5 @@ function curve(ps, closed) {
   return out;
 }
 
-root.Reader = { PPM, homography, project, findSheet, isWide, flatten, findInk, traceLine, makeMoves, makeProgram, robotLink, easyStart, nearest, pretendPhoto, curve, length, dist };
+root.Reader = { PPM, homography, project, findSheet, isWide, flatten, findInk, traceLine, findSymbols, makeMoves, makeProgram, robotLink, easyStart, nearest, pretendPhoto, curve, length, dist };
 })(typeof window === 'undefined' ? globalThis : window);

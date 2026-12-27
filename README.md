@@ -7,6 +7,12 @@ Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
 - `docs/reader.js`: finds the paper and the line, and turns the line into robot moves.
 - `robot.py`: runs on the robot, joins the Wi-Fi and waits for a path.
 
+## Security
+
+The robot listens on HTTP port 80 on the local network. There is no authentication in the request-handling code, so anyone on the same network can send it a path and make it drive. Only use the robot on a trusted, isolated network.
+
+After the first upload, the Wi-Fi name and password are also stored as plain text on the robot, in a file called `wifi.txt`.
+
 ## Set up the robot once
 
 1. Create a file called `wifi.txt` in this folder with two lines:
@@ -23,10 +29,6 @@ Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
 The first upload needs `make_upload.py`. The robot then remembers the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot shows "No Wi-Fi saved", use `make_upload.py` again.
 
 Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the repository.
-
-## Security
-
-The robot listens on HTTP port 80 on the local network. There is no authentication in the request-handling code, so anyone on the same network can send it a path and make it drive. Only use the robot on a trusted, isolated network.
 
 ## Drive a drawing
 

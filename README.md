@@ -4,6 +4,8 @@
 
 **You draw a road. The robot drives it.**
 
+[Watch the video](https://sjcarmona.github.io/mbotCircuits/drawing-to-robot-for-kids.mp4) (under 2 minutes, with sound).
+
 1. **Draw.** Take a thick, dark pen and draw one long line on paper. It can be a race track, a snail or anything you like.
 2. **Take a photo.** A grown-up photographs the drawing with a phone.
 3. **Watch it drive.** The robot drives the same shape on the floor, only bigger.

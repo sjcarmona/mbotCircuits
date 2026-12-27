@@ -3,6 +3,7 @@
 Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
 
 - `docs/index.html`: the web page. Open it in a browser, or serve `docs/` with GitHub Pages.
+- `docs/draw.js`: the sheet for drawing on the page.
 - `docs/reader.js`: finds the paper and the line, and turns the line into robot moves.
 - `robot.py`: runs on the robot, joins the Wi-Fi and waits for a path.
 
@@ -32,6 +33,8 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 5. Put the robot at the start, pointing along the arrow, and press B. Press A to stop.
 
 To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
+
+No paper? Choose Draw here to draw on the page instead of using a photo, and add shapes and a start arrow. The arrow sets where the robot starts and which way it drives.
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
 

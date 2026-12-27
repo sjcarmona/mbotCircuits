@@ -64,14 +64,14 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="0">Ignore</option></select><small>The robot only sees what is straight ahead. Choose Ignore if it stops for walls. Needs the latest robot program</small></label>
 <label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits</small></label>
-<label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1">As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
+<label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1" selected>As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
 <label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 </div>
 <div class="two">
 <section><h2>Send to robot</h2>
 <label for="addr"><b>Number on the robot's screen</b></label>
-<div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
+<div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" value="192.168.1.155" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
 <p class="soft" id="sendHint" role="status"></p>
 <ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot, unless Start is set to As soon as it arrives. In that case, put it in place before you tap Send. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
 <section><h2>First time only</h2>
@@ -94,8 +94,8 @@ const INK = '#1746d1', GO = '#e0301e';
 
 // Remember the settings in this browser
 const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'begin', 'obstacle', 'tol', 'ink', 'addr'];
-try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
-const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify(Object.fromEntries(saved.map(k => [k, $(k).value])))); } catch {} };
+try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); if (!o.v) delete o.begin; /* saved before automatic start became the default */ for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
+const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify({ v: 2, ...Object.fromEntries(saved.map(k => [k, $(k).value])) })); } catch {} };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
 
 function sheetSize() {

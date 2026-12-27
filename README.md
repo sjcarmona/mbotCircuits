@@ -27,6 +27,8 @@ These are real signs that people use to draw electric circuits.
 
 *Grown-ups: everything you need to set it up is below. You can [try the page](https://sjcarmona.github.io/mbotCircuits/) without a robot.*
 
+**Want to know more?** The [wiki](https://github.com/sjcarmona/mbotCircuits/wiki) explains every step, from the photo to the wheels. Start with [The big picture](https://github.com/sjcarmona/mbotCircuits/wiki/The-big-picture), or try the [experiments](https://github.com/sjcarmona/mbotCircuits/wiki/Experiments).
+
 A software contribution integrating paper detection, image-based path extraction, geometric reconstruction and encoder-based trajectory tracking for the Makeblock mBot2 platform.
 
 Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives it on the floor.
@@ -100,6 +102,8 @@ The photo is processed in the browser and is not uploaded.
 It doesn't try every possible combination, so the result is a good main route, not always the longest one. Branches that aren't part of it are shown in red and not driven.
 
 With Draw here, steps 1 and 2 aren't needed.
+
+The [wiki](https://github.com/sjcarmona/mbotCircuits/wiki) explains each step in detail, with pictures, including [how the robot steers along the path](https://github.com/sjcarmona/mbotCircuits/wiki/Steering-along-the-path).
 
 ## What it can't do
 

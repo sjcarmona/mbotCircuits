@@ -1,0 +1,7 @@
+# These contain the Wi-Fi password
+wifi.txt
+robot_upload.py
+drawPath.py
+
+.DS_Store
+__pycache__/

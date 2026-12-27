@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Drawing to robot path</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17181c);--ink:light-dark(#1b1d24,#f3f1ea);--soft:light-dark(#5a5d68,#b4b5bd);--line:light-dark(#d5d5d8,#41434c);--top:light-dark(#ffd21f,#e0b400);--blue:light-dark(#1746d1,#8fabff);--on:light-dark(#fff,#10131c);--warn:light-dark(#ffe9e2,#4a231a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+header,main{padding:20px max(16px,calc((100vw - 1180px)/2))}
+header{background:var(--top);color:#1b1d24;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+h1,h2{font-family:Fredoka,system-ui,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,5vw,42px);font-weight:600}h2{font-size:22px;font-weight:500;margin-bottom:6px}
+p{margin:0 0 10px;max-width:66ch}.soft{color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px;align-items:start}
+canvas{display:block;width:100%;border-radius:6px;border:1px solid var(--line)}
+#photo{touch-action:pan-y}#path{cursor:crosshair}
+button,.pick,select,input[type=number]{font:700 16px "Nunito Sans",system-ui,sans-serif;min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
+button,.pick{cursor:pointer}.main{background:var(--blue);color:var(--on);border-color:var(--blue)}
+header .pick{background:#1b1d24;color:#fff;border-color:#1b1d24;display:inline-flex;align-items:center}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+:is(button,select,input,textarea):focus-visible,.pick:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 20px;padding:20px 0;margin:20px 0;border-block:1px solid var(--line)}
+@media(min-width:900px){.set{grid-template-columns:repeat(4,1fr)}}
+.set label{display:grid;gap:4px;align-content:start;font-weight:700}.set small{font-size:14px;font-weight:400;color:var(--soft)}
+.set select,.set input{width:100%}.scale input{flex:1}input[type=range]{min-height:44px;accent-color:var(--blue)}
+a{color:var(--blue)}.scale{white-space:nowrap;display:flex;align-items:center;gap:8px}
+#facts{font-size:18px;font-weight:700;margin:12px 0 4px}
+.note{background:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0}.note:empty{display:none}
+#addr{flex:1 1 170px;font:700 18px "Nunito Sans",system-ui,sans-serif;min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:8px;font-weight:700;text-decoration:none}.main.btn{color:var(--on)}.btn:not([href]){opacity:.45}
+details{margin-top:18px}summary{cursor:pointer;font-weight:700;min-height:44px;padding:10px 0}#code{margin-top:12px}
+textarea{width:100%;height:320px;font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:12px;white-space:pre}
+ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
+</style></head><body>
+<header><h1>Drawing to robot path</h1>
+<label class="pick">Take or choose a photo<input id="file" type="file" accept="image/*"></label></header>
+<main>
+<div class="two">
+<section><h2>Photo</h2><p class="soft" id="photoHint"></p>
+<canvas id="photo" aria-label="Photo of the drawing with four corner handles"></canvas>
+<div class="row"><button id="auto">Find corners again</button><button id="flip">Swap long and short side</button></div></section>
+<section><h2>Robot path</h2><p class="soft">Tap the line where the robot should start.</p>
+<canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
+<p id="facts" aria-live="polite"></p><div class="note" id="note" role="status"></div>
+<div class="row"><button id="drive" class="main">Test drive on screen</button><button id="rev">Reverse direction</button></div></section>
+</div>
+<div class="set">
+<label for="scale">Scale<span class="scale">1: <input id="scale" type="number" min="1" max="20" step="0.5" value="3"></span><small id="scaleHint"></small></label>
+<label for="style">Driving<select id="style"><option value="smooth">Smooth</option><option value="stops">With stops</option></select><small>Smooth and Speed need the latest robot program</small></label>
+<label for="speed">Speed<select id="speed"><option value="20">Slow</option><option value="30" selected>Normal</option><option value="50">Fast</option><option value="80">Very fast</option></select><small>Slower follows the line better</small></label>
+<label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
+<label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits</small></label>
+<label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
+<label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
+</div>
+<div class="two">
+<section><h2>Send to robot</h2>
+<label for="addr"><b>Number on the robot's screen</b></label>
+<div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
+<p class="soft" id="sendHint" role="status"></p>
+<ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
+<section><h2>First time only</h2>
+<p>The robot needs a small program that joins your Wi-Fi and waits for a path.</p>
+<ol><li>Copy the robot program.</li><li>On a computer, open <a href="https://ide.mblock.cc" target="_blank" rel="noopener">ide.mblock.cc</a>, choose Upload mode, connect the robot and open the Python tab.</li><li>Paste it, type in your Wi-Fi name and password, and upload.</li></ol>
+<button id="copyRobot">Copy robot program</button>
+<details><summary>No Wi-Fi? Upload this drawing as a program</summary>
+<p>This program holds only the current path, and stops at each turn. Upload it the same way, then press B.</p>
+<button id="copy">Copy program</button><textarea id="code" aria-label="Program with the current path" readonly spellcheck="false"></textarea></details></section>
+</div>
+</main>
+<!-- Raise the number when reader.js changes, or browsers may keep the old one -->
+<script src="reader.js?v=6"></script>
+<script id="robotCode" type="text/plain">
+# mBot2 path receiver. Upload once, then send drawings from the web page.
+# Button B = drive the path. Button A = stop. Joystick down = check the wheels again.
+import cyberpi, mbot2, time, math, gc, network, socket
+
+WIFI_NAME = "your network name"
+WIFI_PASSWORD = "your password"
+SPEED = 30      # wheel speed in RPM for turns and the wheel check
+LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
+
+path = []       # (degrees to turn, cm to drive)
+laps = 1
+smooth = False
+pace = SPEED    # driving speed, chosen on the web page
+wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
+WHEEL_FILE = "wheels.txt"  # both files are kept on the robot
+PATH_FILE = "path.txt"
+
+
+def show(text):
+    cyberpi.display.show_label(text, 16, "center", index=0)
+
+
+def ready():
+    if path:
+        show(address + "\nPath ready\nSpeed " + str(pace) + "\nPress B")
+    else:
+        show(address + "\nNo path yet")
+
+
+def read_path(link):
+    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30
+    # m = moves, l = laps, s = 1 for smooth driving, v = speed
+    parts = {}
+    for item in link.split("?")[1].split("&"):
+        name, value = item.split("=")
+        parts[name] = value
+    moves = []
+    for move in parts["m"].split(";"):
+        turn, cm = move.split(",")
+        turn = int(turn)
+        cm = float(cm)
+        if abs(turn) > 360 or cm < 0 or cm > 1000:
+            raise ValueError("move")
+        moves.append((turn, cm))
+    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED))))
+
+
+def save_path(link):
+    try:
+        with open(PATH_FILE, "w") as f:
+            f.write(link)
+    except OSError:
+        pass  # not saved, but it can still be driven now
+
+
+def load_path():
+    # The last path received, so that it survives switching off
+    global path, laps, smooth, pace
+    try:
+        with open(PATH_FILE) as f:
+            path, laps, smooth, pace = read_path(f.read())
+    except (OSError, ValueError, KeyError, IndexError):
+        pass  # nothing saved yet
+
+
+# ---- Driving with stops: turn on the spot, then straight ----
+
+def drive_with_stops():
+    for lap in range(laps):
+        for turn, cm in path:
+            if turn:
+                mbot2.turn(turn, SPEED)
+                time.sleep(0.2)
+            if cm:
+                mbot2.straight(cm, pace)
+                time.sleep(0.2)
+            if cyberpi.controller.is_press("a"):
+                return
+
+
+# ---- Smooth driving: both wheels turn at different speeds ----
+
+def wheel_angles():
+    return mbot2.EM_get_angle(1), mbot2.EM_get_angle(2)
+
+
+def measure(move, amount):
+    # How far each wheel turned during one of the robot's own moves
+    before = wheel_angles()
+    move(amount, SPEED)
+    time.sleep(0.4)
+    after = wheel_angles()
+    return after[0] - before[0], after[1] - before[1]
+
+
+def check_wheels():
+    # Drives 20 cm and back, then spins once, ending where it began.
+    # This shows how many cm one degree of each wheel is worth.
+    show("Wheel check")
+    go = measure(mbot2.straight, 20)
+    back = measure(mbot2.straight, -20)
+    turn1 = measure(mbot2.turn, 180)
+    turn2 = measure(mbot2.turn, 180)
+    try:
+        left = 40 / (go[0] - back[0])
+        right = 40 / (go[1] - back[1])
+        width = ((turn1[0] + turn2[0]) * left - (turn1[1] + turn2[1]) * right) / (2 * math.pi)
+    except ZeroDivisionError:
+        return False
+    if not use_wheels(left, right, width):
+        return False
+    try:
+        with open(WHEEL_FILE, "w") as f:
+            f.write(str(left) + " " + str(right) + " " + str(width))
+    except OSError:
+        pass  # not saved, so it checks again after the next switch-on
+    return True
+
+
+def use_wheels(left, right, width):
+    # Believable for this robot: 14 to 28 cm per wheel turn, wheels 7 to 18 cm apart
+    global wheels
+    if 14 < abs(left) * 360 < 28 and 14 < abs(right) * 360 < 28 and 7 < width < 18:
+        wheels = (left, right, width)
+        return True
+    return False
+
+
+def load_wheels():
+    try:
+        with open(WHEEL_FILE) as f:
+            left, right, width = [float(v) for v in f.read().split()]
+        use_wheels(left, right, width)
+    except (OSError, ValueError):
+        pass  # nothing saved yet
+
+
+def make_points():
+    # The path as closely spaced points. The robot starts at 0, 0 facing along x.
+    total = sum([cm for turn, cm in path])
+    step = max(1, total / 600)
+    points = [(0.0, 0.0)]
+    corners = []  # sharp corners, where the robot turns on the spot
+    x = y = heading = 0.0
+    for turn, cm in path:
+        heading = heading + math.radians(turn)
+        if not cm:
+            continue
+        if abs(turn) > 50:
+            corners.append(len(points) - 1)
+        n = max(1, int(cm / step + 0.5))
+        for i in range(1, n + 1):
+            points.append((x + math.cos(heading) * cm * i / n, y + math.sin(heading) * cm * i / n))
+        x, y = points[-1]
+    return points, corners, step
+
+
+def limit(value, top):
+    return max(-top, min(top, value))
+
+
+def drive_smooth():
+    points, corners, step = make_points()
+    left_cm, right_cm, width = wheels
+    n = len(points) - 1
+    end = n * laps
+    look = max(LOOK, pace / 7)
+    ahead = max(2, int(look / step + 0.5))
+    corners = [c + n * lap for lap in range(laps) for c in corners] + [end]
+    x = y = heading = 0.0
+    at = 0          # how far along the points the robot is
+    corner = 0      # the next corner (or the end)
+    old_left, old_right = wheel_angles()
+
+    while not cyberpi.controller.is_press("a"):
+        # 1. Where am I? Work it out from how far each wheel turned.
+        new_left, new_right = wheel_angles()
+        dl = (new_left - old_left) * left_cm
+        dr = (new_right - old_right) * right_cm
+        old_left, old_right = new_left, new_right
+        turned = (dl - dr) / width
+        x = x + math.cos(heading + turned / 2) * (dl + dr) / 2
+        y = y + math.sin(heading + turned / 2) * (dl + dr) / 2
+        heading = heading + turned
+
+        # 2. Which point am I nearest to? Never look past the next corner.
+        stop = corners[corner]
+        best = None
+        for i in range(at, min(at + 2 * ahead, stop) + 1):
+            p = points[i % n] if i < end else points[n]
+            d = (p[0] - x) ** 2 + (p[1] - y) ** 2
+            if best is None or d < best:
+                best = d
+                at = i
+        if best > 15 ** 2:
+            return "Lost the path"
+
+        # 3. Aim a little ahead, but go right up to a corner or the end.
+        p = points[(stop - 1) % n]
+        q = points[stop % n] if stop < end else points[n]
+        size = math.sqrt((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2)
+        ux = (q[0] - p[0]) / size
+        uy = (q[1] - p[1]) / size
+        left_to_go = (q[0] - x) * ux + (q[1] - y) * uy
+        if stop - at <= 2 and left_to_go < 0.3:
+            if stop == end:
+                break
+            corner = corner + 1
+            continue
+        if at + ahead < stop:
+            tx, ty = points[(at + ahead) % n]
+        else:
+            past = (at + ahead - stop) * step
+            tx = q[0] + ux * past
+            ty = q[1] + uy * past
+        forward = (tx - x) * math.cos(heading) + (ty - y) * math.sin(heading)
+        side = (ty - y) * math.cos(heading) - (tx - x) * math.sin(heading)
+        angle = math.atan2(side, forward)
+
+        # 4. Set the two wheel speeds, slower just before a corner or the end.
+        speed = pace
+        if at + ahead >= stop:
+            speed = max(10, min(pace, pace * left_to_go / look))
+        if abs(angle) > 0.7:  # more than 40 degrees off: turn on the spot
+            left = limit(angle * SPEED * 0.6, SPEED * 0.6)
+            right = -left
+        else:
+            bend = side * width / (forward ** 2 + side ** 2)
+            left = speed * (1 + bend)
+            right = speed * (1 - bend)
+            fastest = max(abs(left), abs(right))
+            if fastest > pace * 1.4:
+                left = left * pace * 1.4 / fastest
+                right = right * pace * 1.4 / fastest
+        mbot2.drive_speed(int(left + 0.5), -int(right + 0.5))
+        time.sleep(0.01)
+    else:
+        return "Stopped"
+
+    mbot2.EM_stop("all")
+    if path[-1][1] == 0 or laps > 1:  # a closed circuit: face the start direction
+        time.sleep(0.3)
+        new_left, new_right = wheel_angles()
+        heading = heading + ((new_left - old_left) * left_cm - (new_right - old_right) * right_cm) / width
+        off = math.degrees(heading) % 360
+        mbot2.turn(int(360.5 - off) if off > 180 else -int(off + 0.5), SPEED)
+    return None
+
+
+def drive_path():
+    if smooth and (wheels or check_wheels()):
+        return drive_smooth()
+    drive_with_stops()
+    return None
+
+
+def run_path():
+    show("Driving\nA = stop")
+    time.sleep(2)  # time to take your hand away
+    problem = drive_path()
+    mbot2.EM_stop("all")
+    if problem:
+        show(problem)
+        time.sleep(2)
+
+
+def answer(client):
+    global path, laps, smooth, pace
+    client.settimeout(2)
+    request = b""
+    while b"\r\n\r\n" not in request and len(request) < 8000:
+        data = client.recv(1024)
+        if not data:
+            return
+        request = request + data
+    link = request.split(b" ")[1].decode()
+    if link.startswith("/path?"):
+        try:
+            path, laps, smooth, pace = read_path(link)
+            save_path(link)
+            text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
+            cyberpi.audio.play_tone(900, 0.2)
+            ready()
+        except (ValueError, KeyError, IndexError):
+            text = "Sorry, I could not read that path."
+    else:
+        text = "mBot2 is ready.</h1><p>Send a path from the drawing page."
+    page = "<!DOCTYPE html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:20px'><h1>" + text
+    client.sendall(("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n" + page).encode())
+
+
+def connect():
+    # Joins the Wi-Fi and returns the robot's address.
+    # Every 15 seconds it tries again, switching between two ways to connect.
+    # Joystick down shows or hides the details.
+    gc.collect()
+    wlan = network.WLAN(network.STA_IF)
+    details = False
+    tries = 0
+    show("Connecting")
+    while True:
+        tries = tries + 1
+        note = "not found"  # is the network in range?
+        try:
+            if tries > 1:
+                wlan.active(False)
+                time.sleep(1)
+            wlan.active(True)
+            for found in wlan.scan():
+                if found[0] == WIFI_NAME.encode():
+                    note = "found"
+        except Exception as error:
+            note = str(error)
+        try:
+            if tries % 2:
+                cyberpi.wifi.connect(WIFI_NAME, WIFI_PASSWORD)
+            else:
+                wlan.connect(WIFI_NAME, WIFI_PASSWORD)
+        except Exception as error:
+            note = str(error)
+        for second in range(15):
+            address = wlan.ifconfig()[0]
+            if address != "0.0.0.0":
+                return address
+            if details:
+                show("Try " + str(tries) + ": " + str(second) + "\n" + WIFI_NAME + "\nCode " + str(wlan.status()) + "\n" + note[:15] + ("\nB = last path" if path else ""))
+            else:
+                show("Connecting")
+            for i in range(10):
+                if path and cyberpi.controller.is_press("b"):
+                    run_path()  # the saved path needs no Wi-Fi
+                if cyberpi.controller.is_press("down"):
+                    details = not details
+                    while cyberpi.controller.is_press("down"):
+                        time.sleep(0.05)
+                    break
+                time.sleep(0.1)
+
+
+load_wheels()
+load_path()
+address = connect()
+while cyberpi.controller.is_press("down"):
+    time.sleep(0.05)  # so that it does not start a wheel check
+
+server = socket.socket()
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("0.0.0.0", 80))
+server.listen(2)
+server.settimeout(0.1)
+ready()
+
+while True:
+    if path and cyberpi.controller.is_press("b"):
+        run_path()
+        ready()
+    if cyberpi.controller.is_press("down"):
+        time.sleep(1)  # time to take your hand away
+        show("Wheels OK" if check_wheels() else "Wheel check\nfailed")
+        time.sleep(2)
+        ready()
+    try:
+        client = server.accept()[0]
+    except OSError:
+        continue
+    try:
+        answer(client)
+    except Exception:  # a broken request must not stop the robot
+        pass
+    client.close()
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), R = window.Reader;
+const S = { img: null, bmp: null, sample: true, corners: null, found: true, flip: false, flat: null, traced: null, start: 0, reverse: false, moves: null };
+const pc = $('photo'), px = pc.getContext('2d'), qc = $('path'), qx = qc.getContext('2d');
+const INK = '#1746d1', GO = '#e0301e';
+
+// Remember the settings in this browser
+const saved = ['scale', 'style', 'speed', 'paper', 'laps', 'tol', 'ink', 'addr'];
+try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
+const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify(Object.fromEntries(saved.map(k => [k, $(k).value])))); } catch {} };
+const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
+
+function sheetSize() {
+  const [a, b] = $('paper').value.split(',').map(Number);
+  return R.isWide(S.corners) !== S.flip ? [a, b] : [b, a];
+}
+function usePhoto(img, sample) {
+  S.img = img; S.sample = sample; S.flip = false;
+  S.bmp = document.createElement('canvas'); S.bmp.width = img.width; S.bmp.height = img.height;
+  S.bmp.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+  pc.width = img.width; pc.height = img.height;
+  findCorners();
+}
+function findCorners() {
+  const f = R.findSheet(S.img); S.corners = f.corners; S.found = f.found;
+  drawPhoto(); read();
+}
+function drawPhoto() {
+  $('photoHint').textContent = !S.found ? 'I could not find the paper. Drag the four circles onto its corners.'
+    : S.sample ? 'This is an example. Check that the circles sit on the paper corners, and drag them if not.'
+    : 'Check that the circles sit on the paper corners, and drag them if not.';
+  px.drawImage(S.bmp, 0, 0);
+  const u = pc.width / (pc.clientWidth || 500);
+  px.beginPath(); S.corners.forEach((c, i) => px[i ? 'lineTo' : 'moveTo'](...c)); px.closePath();
+  px.lineWidth = 2.5 * u; px.strokeStyle = INK; px.stroke();
+  for (const c of S.corners) { px.beginPath(); px.arc(c[0], c[1], 11 * u, 0, 7); px.fillStyle = '#ffffffb0'; px.fill(); px.lineWidth = 3.5 * u; px.stroke(); }
+}
+// Flatten the sheet and look for the line
+function read() {
+  const [w, h] = sheetSize();
+  S.flat = R.flatten(S.img, S.corners, w, h);
+  S.flatCv = document.createElement('canvas'); S.flatCv.width = S.flat.width; S.flatCv.height = S.flat.height;
+  S.flatCv.getContext('2d').putImageData(new ImageData(S.flat.data, S.flat.width, S.flat.height), 0, 0);
+  trace();
+}
+function trace() {
+  S.traced = R.traceLine(R.findInk(S.flat, num('ink', 8, 50, 22) / 100), S.flat.width, S.flat.height);
+  S.start = S.traced.ok && S.traced.closed ? R.easyStart(S.traced.line) : 0;
+  plan();
+}
+function plan() {
+  stop(); save();
+  const t = S.traced, scale = num('scale', 1, 20, 3), tol = [3, 2.2, 1.6, 1.2, .8, .5][num("tol", 1, 6, 4) - 1];
+  $('scaleHint').textContent = `10 cm on paper = ${+(10 * scale).toFixed(1)} cm on the floor`;
+  for (const id of ['drive', 'rev', 'copy']) $(id).disabled = !t.ok;
+  if (!t.ok) {
+    S.moves = null; link(); $('facts').textContent = 'No line found'; $('code').value = '';
+    $('note').textContent = t.why === 'blob' ? 'The dark area is too wide to be a line. Check the corners, or move Pen darkness to the right.'
+      : 'I could not see a line. Check the corners, or move Pen darkness to the left. A thick, dark pen works best.';
+    return drawPath();
+  }
+  const smooth = $('style').value === 'smooth', o = { closed: t.closed, start: S.start, reverse: S.reverse, scale };
+  const stops = R.makeMoves(t.line, { ...o, tol });
+  // Smooth driving gets a finer path, because extra points do not make the robot stop
+  const m = S.moves = smooth ? R.makeMoves(t.line, { ...o, tol: Math.max(.15 * scale, tol / 3) }) : stops;
+  $('facts').textContent = `${t.closed ? 'Closed circuit' : 'Open path'}: ${(m.lengthCm / 100).toFixed(1)} m${smooth ? '' : ` in ${m.moves.length} moves`}. The line covers ${Math.ceil(m.widthCm)} × ${Math.ceil(m.heightCm)} cm of floor.`;
+  const notes = [];
+  if (t.gap > 3) notes.push(`The ends were ${Math.round(t.gap)} mm apart, so I joined them.`);
+  if (t.skipped.length) notes.push('The red parts are left out, because the robot can only follow one line.');
+  if (t.others) notes.push('I used the largest drawing and ignored the others.');
+  if (!smooth && m.moves.length > 60) notes.push('That is a lot of moves, and small errors add up. Try less path detail.');
+  if (Math.max(m.widthCm, m.heightCm) < 40) notes.push('This is small for the robot. Try a larger scale.');
+  $('note').textContent = notes.join(' ');
+  $('code').value = R.makeProgram(stops, { scale, laps: Math.round(num('laps', 1, 10, 1)), closed: t.closed, speed: num('speed', 10, 100, 30) });
+  link(); drawPath();
+}
+function link() {
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30)) : null;
+  if (l) $('send').href = l; else $('send').removeAttribute('href');
+  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : '';
+}
+function drawPath(robot) {
+  const f = S.flat, k = R.PPM; qc.width = f.width; qc.height = f.height;
+  qx.drawImage(S.flatCv, 0, 0); qx.fillStyle = '#ffffff8c'; qx.fillRect(0, 0, f.width, f.height);
+  if (!S.moves) return;
+  const u = qc.width / (qc.clientWidth || 500), s = 10 * k / num('scale', 1, 20, 3), m = S.moves;
+  const poly = (ps, z, c, w) => { qx.beginPath(); ps.forEach((p, i) => qx[i ? 'lineTo' : 'moveTo'](p[0] * z, p[1] * z)); qx.lineWidth = w * u; qx.strokeStyle = c; qx.lineJoin = qx.lineCap = 'round'; qx.stroke(); };
+  for (const p of S.traced.skipped) poly(p, k, GO, 4);
+  poly(m.track, s, INK, 3.5);
+  qx.fillStyle = INK;
+  if ($('style').value === 'stops') for (const p of m.track) { qx.beginPath(); qx.arc(p[0] * s, p[1] * s, 4 * u, 0, 7); qx.fill(); }
+  const [x, y, h] = robot || [...m.track[0], m.heading];
+  qx.save(); qx.translate(x * s, y * s); qx.rotate(h * Math.PI / 180); qx.scale(u, u);
+  qx.beginPath(); [[24, 0], [-12, -14], [-5, 0], [-12, 14]].forEach((p, i) => qx[i ? 'lineTo' : 'moveTo'](...p)); qx.closePath();
+  qx.fillStyle = GO; qx.strokeStyle = '#fff'; qx.lineWidth = 2.5; qx.stroke(); qx.fill(); qx.restore();
+}
+
+// Test drive: replay the same moves that go to the robot
+let raf = 0;
+function stop() { cancelAnimationFrame(raf); raf = 0; $('drive').textContent = 'Test drive on screen'; }
+$('drive').onclick = () => {
+  if (raf) { stop(); return drawPath(); }
+  const m = S.moves, parts = []; let h = m.heading, T = 0;
+  m.moves.forEach(([turn, cm], i) => {
+    if (turn) { parts.push([T, T += Math.abs(turn) / 240, m.track[i], m.track[i], h, h + turn]); h += turn; }
+    parts.push([T, T += cm / 60, m.track[i], m.track[i + 1], h, h]);
+  });
+  const t0 = performance.now(), speed = Math.max(1, T / 12);
+  $('drive').textContent = 'Stop test drive';
+  const tick = now => {
+    const t = (now - t0) / 1000 * speed, p = parts.find(q => q[1] > t);
+    if (!p) { stop(); return drawPath(); }
+    const a = Math.max(0, (t - p[0]) / (p[1] - p[0]));
+    drawPath([p[2][0] + (p[3][0] - p[2][0]) * a, p[2][1] + (p[3][1] - p[2][1]) * a, p[4] + (p[5] - p[4]) * a]);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+};
+
+// Corner handles
+const at = (c, e) => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+let held = -1;
+pc.addEventListener('pointerdown', e => {
+  const p = at(pc, e), i = R.nearest(S.corners, p);
+  if (R.dist(S.corners[i], p) < 34 * pc.width / pc.clientWidth) { held = i; pc.setPointerCapture(e.pointerId); e.preventDefault(); }
+});
+pc.addEventListener('touchstart', e => { const p = at(pc, e.touches[0]); if (R.dist(S.corners[R.nearest(S.corners, p)], p) < 34 * pc.width / pc.clientWidth) e.preventDefault(); }, { passive: false });
+pc.addEventListener('pointermove', e => {
+  if (held < 0) return;
+  const p = at(pc, e); S.corners[held] = [Math.min(pc.width, Math.max(0, p[0])), Math.min(pc.height, Math.max(0, p[1]))];
+  drawPhoto();
+});
+for (const n of ['pointerup', 'pointercancel']) pc.addEventListener(n, () => { if (held >= 0) { held = -1; S.found = true; drawPhoto(); read(); } });
+
+qc.onclick = e => { if (S.moves) { S.start = R.nearest(S.traced.line, at(qc, e).map(v => v / R.PPM)); plan(); } };
+$('rev').onclick = () => { if (S.traced.closed) S.reverse = !S.reverse; else S.start = S.start > S.traced.line.length / 2 ? 0 : S.traced.line.length - 1; plan(); };
+$('auto').onclick = findCorners;
+$('flip').onclick = () => { S.flip = !S.flip; read(); };
+$('paper').onchange = read;
+$('ink').onchange = trace;
+$('style').onchange = $('speed').onchange = plan;
+for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
+async function copy(button, text) {
+  const was = button.dataset.t ||= button.textContent;
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select();
+    ok = document.execCommand('copy'); t.remove();
+  }
+  button.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => button.textContent = was, 2500);
+}
+$('copy').onclick = e => copy(e.currentTarget, $('code').value);
+$('copyRobot').onclick = e => copy(e.currentTarget, $('robotCode').textContent.trimStart());
+$('addr').oninput = () => { link(); save(); };
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f), im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    S.reverse = false; usePhoto(x.getImageData(0, 0, c.width, c.height), false);
+  };
+  im.onerror = () => { URL.revokeObjectURL(url); $('photoHint').textContent = 'This browser cannot open that photo. If it is a HEIC file from an iPhone, export it as JPEG first, or open this page in Safari.'; };
+  im.src = url; e.target.value = '';
+};
+let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { drawPhoto(); if (!raf) drawPath(); }); });
+
+usePhoto(R.pretendPhoto([R.curve([[50, 60], [110, 35], [170, 60], [230, 40], [255, 95], [215, 130], [235, 170], [160, 180], [120, 140], [70, 175], [35, 120]], true)]), true);
+}
+</script></body></html>

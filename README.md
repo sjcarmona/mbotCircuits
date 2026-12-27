@@ -6,7 +6,7 @@
 
 [Watch the video](https://sjcarmona.github.io/mbotCircuits/drawing-to-robot-for-kids.mp4) (under 2 minutes, with sound).
 
-**What you need:** a [Makeblock mBot2](https://www.makeblock.com/?ref=eshqhuzy&utm_medium=null&utm_source=influencer) robot (referral link), paper, a thick, dark pen and a phone.
+**What you need:** a [Makeblock mBot2](https://www.makeblock.com/products/buy-mbot2?ref=eshqhuzy&utm_medium=null&utm_source=influencer) robot (referral link), paper, a thick, dark pen and a phone.
 
 1. **Draw.** Take a thick, dark pen and draw one long line on paper. It can be a race track, a snail or anything you like.
 2. **Take a photo.** A grown-up photographs the drawing with a phone.

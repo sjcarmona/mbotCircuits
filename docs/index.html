@@ -37,6 +37,7 @@ details{margin-top:18px}summary{cursor:pointer;font-weight:700;min-height:44px;p
 textarea{width:100%;height:320px;font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:12px;white-space:pre}
 #seen{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}#seen:empty{display:none}#seen label{display:inline-flex;align-items:center;gap:6px;font-weight:700}#seen p{flex-basis:100%;margin:0}
 .key{list-style:none;padding:0}.key li{display:flex;align-items:center;gap:12px}.key svg{width:52px;height:38px;flex:none}
+#examples{align-items:center}
 ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </style></head><body>
 <header><h1>Drawing to Robot Path</h1>
@@ -48,6 +49,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <div id="photoBox"><p class="soft" id="photoHint"></p>
 <canvas id="photo" aria-label="Photo of the drawing with four corner handles"></canvas>
 <div class="row"><button id="auto">Find corners again</button><button id="flip">Swap long and short side</button></div>
+<div class="row" id="examples" role="group" aria-label="Examples"><b>Examples</b></div>
 <details><summary>Symbols you can draw on paper</summary><ul class="key" id="key"></ul><p class="soft">Draw them in the line or next to it, about as big as a coin or larger, with a gap between neighbours. Keep the arrow next to the line, without touching it.</p></details></div>
 <div id="drawBox" hidden><p class="soft" id="drawHint"></p>
 <canvas id="draw" aria-label="Sheet to draw on"></canvas>
@@ -387,11 +389,32 @@ $('file').onchange = e => {
 };
 let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (S.mode === 'draw') sheet.paint(); else drawPhoto(); if (!raf) drawPath(); }); });
 
-// The example: a circuit with all four symbols in the line, and a start arrow
-const put = (kind, x, y, a, size) => Sheet.lines(kind).map(l => l.map(([p, q]) => [x + size * (p * Math.cos(a) - q * Math.sin(a)), y + size * (p * Math.sin(a) + q * Math.cos(a))]));
-usePhoto(R.pretendPhoto([[[117.5, 45], [45, 47], [43, 87.5]], [[152.5, 45], [250, 42], [252, 82.5]], [[252, 117.5], [250, 160], [172.5, 161]], [[137.5, 161], [45, 163], [43, 122.5]],
-  ...put('resistor', 135, 45, 0, 1.17), ...put('bulb', 252, 100, Math.PI / 2, 1.17), ...put('switch', 155, 161, 0, 1.17), ...put('battery', 43, 105, Math.PI / 2, 1.17),
-  [[80, 185], [115, 185]], [[105, 178], [115, 185], [105, 192]]], { pen: 3 }), true);
+// Examples, drawn as pretend photos. A symbol sits in the line, at a part (0 to 1) of the way along it.
+function circuit(line, symbols, arrow) {
+  const at = d => { let i = 1; while (i < line.length - 1 && d > R.dist(line[i - 1], line[i])) d -= R.dist(line[i - 1], line[i++]); const [a, b] = [line[i - 1], line[i]], l = R.dist(a, b); return { x: a[0] + (b[0] - a[0]) * d / l, y: a[1] + (b[1] - a[1]) * d / l, a: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+  const put = (parts, { x, y, a }, size) => parts.map(l => l.map(([p, q]) => [x + size * (p * Math.cos(a) - q * Math.sin(a)), y + size * (p * Math.sin(a) + q * Math.cos(a))]));
+  const total = R.length(line), out = []; let from = 0;
+  for (const [kind, part] of [...symbols, ['', 1]]) { // the line up to each symbol, then the symbol
+    const to = kind ? total * part - 17.5 : total, piece = [];
+    for (let d = from; d < to; d++) piece.push(at(d));
+    out.push([...piece, at(to)].map(p => [p.x, p.y]));
+    if (kind) out.push(...put(Sheet.lines(kind), at(total * part), 1.17));
+    from = to + 35;
+  }
+  return [...out, ...put([[[-17, 0], [17, 0]], [[7, -7], [17, 0], [7, 7]]], arrow, 1)];
+}
+const turns = Array.from({ length: 111 }, (_, i) => { const a = i / 110 * 5.5 * Math.PI, r = 6 + 54 * i / 110; return [118 - r * Math.sin(a), 88 + r * Math.cos(a)]; });
+const EXAMPLES = {
+  Circuit: () => circuit([[45, 45], [250, 43], [251, 160], [44, 162], [45, 45]], [['resistor', .14], ['bulb', .41], ['switch', .66], ['battery', .9]], { x: 95, y: 184, a: 0 }),
+  Snail: () => [[...turns, ...R.curve([turns[110], [185, 118], [205, 140], [226, 118], [232, 80], [250, 62], [266, 78], [262, 104], [250, 140], [228, 168], [180, 174], [60, 174]])]],
+  Flower: () => [R.curve(Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI, r = 66 + 16 * Math.cos(6 * a); return [148 + 1.15 * r * Math.cos(a), 105 + r * Math.sin(a)]; }), true)],
+  Track: () => circuit([[40, 35], [130, 35], [130, 100], [175, 100], [175, 35], [262, 35], [262, 165], [40, 165], [40, 35]], [['battery', .054], ['bulb', .369], ['resistor', .5], ['switch', .711], ['bulb', .922]], { x: 85, y: 187, a: Math.PI })
+};
+for (const name in EXAMPLES) {
+  const b = document.createElement('button'); b.textContent = name; $('examples').append(b);
+  b.onclick = () => usePhoto(R.pretendPhoto(EXAMPLES[name](), { pen: 3 }), true);
+}
+usePhoto(R.pretendPhoto(EXAMPLES.Circuit(), { pen: 3 }), true);
 try { sheet.load(localStorage.getItem('drawing-path-sheet') || '[]'); if (localStorage.getItem('drawing-path-mode') === 'draw') setMode('draw'); } catch {}
 }
 </script></body></html>

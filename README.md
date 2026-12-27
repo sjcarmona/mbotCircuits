@@ -78,6 +78,6 @@ This project follows **one continuous line**. It is not a general drawing-to-rob
 
 - Side branches and separate drawings are left out. The robot can't lift off and continue somewhere else.
 - Crossings work when the line goes straight on, as in a figure eight. At other junctions it may choose a different way than you meant.
-- In a photo it knows only the start arrow and the four symbols above, and it can get them wrong. Correct them in the list under the path.
+- In a photo it knows only the start arrow and the four symbols above, and it can get them wrong. Correct them under Symbols found, below the path.
 
 Check the blue path on the page before you send it.

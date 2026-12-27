@@ -408,7 +408,7 @@ function recognize(pts, facts, inLine) {
   facts.even = misfit(p, turned(p, Math.PI), 9) < .1; // looks the same upside down
   // In a window, a plain line is as long as the window is wide, also around a corner
   facts.wavy = lineLength(pts) > 1.25 * (inLine || Math.hypot(...[0, 1].map(k => { let a = Infinity, b = -Infinity; for (const q of pts) { a = Math.min(a, q[k]); b = Math.max(b, q[k]); } return b - a; })));
-  const kinds = Object.keys(RULES).filter(k => RULES[k](facts) && (!inLine || k !== 'arrow'));
+  const kinds = Object.keys(RULES).filter(k => RULES[k](facts) && (facts.rim !== 1 || k === 'bulb') && (!inLine || k !== 'arrow'));
   if (!kinds.length) return { kind: '', fit: 1, best, facts };
   // First a rough comparison with few points, then a precise one for the most promising
   const rough = p.slice(0, 2 * ROUGH);
@@ -520,7 +520,9 @@ function symbolsInLine(ink, w, h) {
       if (ps.length < .9 * 2 * r) continue;
       const rim = []; // where lines cross the edge of the window
       for (const q of ps) if (dist(q, c) > r - 2 && !rim.some(o => dist(o, q) < pen + 2)) rim.push(q);
-      const facts = { holes: within(holes, c, r).length, parts: pieces(c, r), filled: false,
+      // One line comes in and one goes out, or the symbol is on its own. Otherwise these are just lines close together, as in a spiral.
+      if (rim.length > 2) continue;
+      const facts = { rim: rim.length, holes: within(holes, c, r).length, parts: pieces(c, r), filled: false,
         ends: within(ends, c, r).length + rim.length };
       const s = recognize(ps, facts, 2 * r);
       if (s.kind) found.push({ ...s, x: c[0] / PPM, y: c[1] / PPM, r: r / PPM, w: 2 * r / PPM, h: 2 * r / PPM, extra: ps.length - 2 * r });

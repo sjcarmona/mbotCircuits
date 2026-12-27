@@ -35,7 +35,7 @@ a{color:var(--blue)}.scale{white-space:nowrap;display:flex;align-items:center;ga
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:8px;font-weight:700;text-decoration:none}.main.btn{color:var(--on)}.btn:not([href]){opacity:.45}
 details{margin-top:18px}summary{cursor:pointer;font-weight:700;min-height:44px;padding:10px 0}#code{margin-top:12px}
 textarea{width:100%;height:320px;font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:12px;white-space:pre}
-#seen{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}#seen:empty{display:none}#seen label{display:inline-flex;align-items:center;gap:6px;font-weight:700}#seen p{flex-basis:100%;margin:0}
+#seen{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}#seen:empty{display:none}#seen label{display:inline-flex;align-items:center;gap:6px;font-weight:700}#seenBox{margin:0}
 .key{list-style:none;padding:0}.key li{display:flex;align-items:center;gap:12px}.key svg{width:52px;height:38px;flex:none}
 #examples{align-items:center}
 ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
@@ -58,7 +58,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: lights on or off"></button><button data-add="resistor" title="Resistor: slower"></button><button data-add="battery" title="Battery: faster"></button><button data-add="switch" title="Switch: stop and wait for a clap or button B"></button></div></div></section>
 <section><h2>Robot path</h2><p class="soft">The robot follows one continuous line, not a whole sketch. Tap the line where it should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
-<p id="facts" aria-live="polite"></p><div id="seen" role="group" aria-label="Symbols found in the photo"></div><div class="note" id="note" role="status"></div>
+<p id="facts" aria-live="polite"></p><details id="seenBox" hidden><summary id="seenSum"></summary><div id="seen" role="group" aria-label="Symbols found in the photo"></div></details><div class="note" id="note" role="status"></div>
 <div class="row"><button id="drive" class="main">Test drive on screen</button><button id="rev">Reverse direction</button></div></section>
 </div>
 <div class="set">
@@ -73,11 +73,13 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
 <label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 </div>
-<div class="two">
 <section><h2>Send to robot</h2>
 <label for="addr"><b>Number on the robot's screen</b></label>
 <div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" value="192.168.1.155" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
-<p class="soft" id="sendHint" role="status"></p>
+<p class="soft" id="sendHint" role="status"></p></section>
+<details><summary>More info</summary>
+<div class="two">
+<section><h2>How to drive</h2>
 <ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot, unless Start is set to As soon as it arrives. In that case, put it in place before you tap Send. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
 <section><h2>First time only</h2>
 <p>The robot needs a small program that joins your Wi-Fi and waits for a path.</p>
@@ -85,10 +87,10 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <details><summary>No Wi-Fi? Upload this drawing as a program</summary>
 <p>This program holds only the current path, and stops at each turn. Upload it the same way, then press B.</p>
 <button id="copy">Copy program</button><textarea id="code" aria-label="Program with the current path" readonly spellcheck="false"></textarea></details></section>
-</div>
+</div></details>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=11"></script>
+<script src="reader.js?v=12"></script>
 <script src="draw.js?v=3"></script>
 <script>
 {
@@ -124,9 +126,10 @@ const arrowNow = () => S.mode === 'draw' ? sheet.arrow : S.symbols.find(s => s.k
 // The list under the path, to correct what was recognized
 function showSymbols() {
   const box = $('seen'), names = { arrow: 'Start arrow', bulb: 'Bulb', resistor: 'Resistor', battery: 'Battery', switch: 'Switch', none: 'Not a symbol' };
-  box.textContent = '';
+  box.textContent = ''; $('seenBox').hidden = S.mode === 'draw' || !S.symbols.length;
   if (S.mode === 'draw' || !S.symbols.length) return;
-  const p = document.createElement('p'); p.className = 'soft'; p.textContent = 'Found in the photo. Change what is wrong.'; box.append(p);
+  const odd = S.symbols.filter(s => !s.kind).length;
+  $('seenSum').textContent = `Symbols found: ${S.symbols.filter(s => s.kind && s.kind !== 'none').length}${odd ? `, not recognized: ${odd}` : ''} (change)`;
   S.symbols.forEach((s, i) => {
     const l = document.createElement('label'), c = document.createElement('select');
     if (!s.kind) c.add(new Option('Not recognized', ''));

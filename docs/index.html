@@ -63,17 +63,17 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 <div class="set">
 <label for="scale">Scale<span class="scale">1: <input id="scale" type="number" min="1" max="20" step="0.5" value="3"></span><small id="scaleHint"></small></label>
+<label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
+<label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
+<label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
+<label for="symbols">Symbols in photos<select id="symbols"><option value="1">Recognize</option><option value="0">Ignore</option></select><small>Choose Ignore if your drawing has none. The start arrow still works</small></label>
 <label for="style">Driving<select id="style"><option value="smooth">Smooth</option><option value="stops">With stops</option></select><small>Smooth and Speed need the latest robot program</small></label>
 <label for="speed">Speed<select id="speed"><option value="20">Slow</option><option value="30" selected>Normal</option><option value="50">Fast</option><option value="80">Very fast</option></select><small>Slower follows the line better</small></label>
 <label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
 <label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="0">Ignore</option></select><small>The robot only sees what is straight ahead. Choose Ignore if it stops for walls. Needs the latest robot program</small></label>
-<label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits, or there and back</small></label>
 <label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1" selected>As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
 <label for="end">End of the line<select id="end"><option value="0">Stop and wait</option><option value="1">Turn and drive back</option></select><small>For open paths. The way back ends at the start</small></label>
-<label for="symbols">Symbols in photos<select id="symbols"><option value="1">Recognize</option><option value="0">Ignore</option></select><small>Choose Ignore if your drawing has none. The start arrow still works</small></label>
-<label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
-<label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 </div>
 <section><h2>Send to robot</h2>
 <label for="addr"><b>Number on the robot's screen</b></label>

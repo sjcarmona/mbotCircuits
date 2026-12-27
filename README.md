@@ -46,9 +46,9 @@ No paper? Choose Draw here to draw on the page instead of using a photo, and add
 
 You can also use symbols. On paper, draw them in the line or next to it. In Draw here, put them next to the line. They need the latest `robot.py` on the robot:
 
-- Bulb: the light goes on for 30 cm of driving.
-- Resistor: the robot drives at half speed for 30 cm.
-- Battery: the robot drives faster for 30 cm.
+- Bulb: all lights go on. The next bulb switches them off.
+- Resistor: the robot drives slower from here on.
+- Battery: the robot drives faster from here on. A battery and a resistor cancel each other out.
 - Switch: the robot stops and waits for a clap, a loud noise or button B.
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.

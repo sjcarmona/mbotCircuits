@@ -6,7 +6,7 @@ WIFI_NAME = "your network name"
 WIFI_PASSWORD = "your password"
 SPEED = 30      # wheel speed in RPM for turns and the wheel check
 NOSE = 9        # cm from the wheels to the distance sensor
-LASTS = 30      # how many cm the light, slow and fast symbols last
+CHANGE = 1.5    # a battery makes it this many times faster, a resistor this many times slower
 LOUD = 70       # a noise at least this loud (0 to 100) works like button B at a switch
 LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
 
@@ -19,8 +19,9 @@ started = []    # automatic starts already done, so that reloading a web page do
 watch = False   # stop for obstacles, chosen on the web page
 actions = []    # (cm along the path, letter), from the symbols drawn next to the line
 due = []        # the actions still to come in this drive
-rate = SPEED    # the speed right now: pace, or slower or faster after a symbol
-rate_end = lamp_end = 0  # where that and the light end, in cm
+rate = SPEED    # the speed right now: pace, changed by the batteries and resistors so far
+steps = 0       # batteries minus resistors so far
+lights = False  # are the lights on?
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
 WHEEL_FILE = "wheels.txt"  # all three files are kept on the robot
 PATH_FILE = "path.txt"
@@ -132,42 +133,50 @@ def wait_until_clear():
 # ---- Symbols: b = bulb, r = resistor, f = battery, w = switch ----
 
 def start_actions():
-    global due, rate, rate_end, lamp_end
+    global due, rate, steps
     lap_cm = sum([cm for turn, cm in path])
     due = sorted([(cm + lap_cm * lap, letter) for lap in range(laps) for cm, letter in actions])
     rate = pace
-    rate_end = lamp_end = 0
+    steps = 0
+    if "b" in [letter for cm, letter in due]:
+        set_lights(False)  # so that the first bulb switches them on
 
 
 def do_actions(done):
     # done = cm driven so far. Returns False if button A is pressed.
-    global rate, rate_end, lamp_end
-    if rate_end and done > rate_end:
-        rate = pace
-        rate_end = 0
-    if lamp_end and done > lamp_end:
-        light_off()
     while due and done >= due[0][0]:
         letter = due.pop(0)[1]
-        if letter == "b":    # bulb: light on
-            cyberpi.led.on(255, 180, 0)
-            lamp_end = done + LASTS
-        elif letter == "r":  # resistor: slower
-            rate = max(10, pace // 2)
-            rate_end = done + LASTS
-        elif letter == "f":  # battery: faster
-            rate = min(100, pace * 8 // 5)
-            rate_end = done + LASTS
+        if letter == "b":    # bulb: all lights on, or off again
+            set_lights(not lights)
+        elif letter == "r":  # resistor: slower from here on
+            change_speed(-1)
+        elif letter == "f":  # battery: faster from here on
+            change_speed(1)
         elif letter == "w" and not wait_for_go():  # switch: wait
             return False
     return True
 
 
-def light_off():
-    global lamp_end
-    if lamp_end:
+def change_speed(step):
+    # Counting steps means that a battery and a resistor cancel out exactly
+    global rate, steps
+    if (step > 0 and rate < 100) or (step < 0 and rate > 10):
+        steps = steps + step
+        rate = max(10, min(100, int(pace * CHANGE ** steps + 0.5)))
+
+
+def set_lights(on):
+    # The lights on top, and the blue ones around the distance sensor
+    global lights
+    lights = on
+    if on:
+        cyberpi.led.on(255, 180, 0)
+    else:
         cyberpi.led.on(0, 0, 0)
-        lamp_end = 0
+    try:
+        mbuild.ultrasonic2.set_bri(100 if on else 0, "all")
+    except Exception:
+        pass  # without them, the lights on top still work
 
 
 def wait_for_go():
@@ -449,7 +458,8 @@ def run_path(wait=2):
     time.sleep(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
-    light_off()
+    if lights:
+        set_lights(False)
     if problem:
         show(problem)
         time.sleep(2)

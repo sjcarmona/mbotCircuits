@@ -53,7 +53,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <canvas id="draw" aria-label="Sheet to draw on"></canvas>
 <div class="row"><button id="pen" aria-pressed="true">Draw</button><button id="move" aria-pressed="false">Move</button><button id="undo">Undo</button><button id="remove">Delete</button><button id="clear">Clear all</button></div>
 <div class="row" role="group" aria-label="Add a shape or the start arrow"><button data-add="circle" title="Circle"></button><button data-add="oval" title="Oval"></button><button data-add="square" title="Square"></button><button data-add="eight" title="Figure eight"></button><button data-add="arrow" title="Start arrow"></button></div>
-<div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: light on"></button><button data-add="resistor" title="Resistor: drive slowly"></button><button data-add="battery" title="Battery: drive faster"></button><button data-add="switch" title="Switch: stop and wait for a clap or button B"></button></div></div></section>
+<div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: lights on or off"></button><button data-add="resistor" title="Resistor: slower"></button><button data-add="battery" title="Battery: faster"></button><button data-add="switch" title="Switch: stop and wait for a clap or button B"></button></div></div></section>
 <section><h2>Robot path</h2><p class="soft">The robot follows one continuous line, not a whole sketch. Tap the line where it should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
 <p id="facts" aria-live="polite"></p><div id="seen" role="group" aria-label="Symbols found in the photo"></div><div class="note" id="note" role="status"></div>
@@ -109,12 +109,12 @@ function sheetSize() {
 const sheet = Sheet($('draw'), R.PPM, onlyPicked => { drawButtons(); if (!onlyPicked) { try { localStorage.setItem('drawing-path-sheet', sheet.save()); } catch {} read(); } });
 const HINTS = {
   arrow: 'Start arrow: the robot starts here and drives this way.',
-  bulb: 'Bulb: the light goes on for 30 cm of driving. Put it next to the line.',
-  resistor: 'Resistor: the robot drives at half speed for 30 cm. Put it next to the line.',
-  battery: 'Battery: the robot drives faster for 30 cm. Put it next to the line.',
+  bulb: 'Bulb: all lights go on. The next bulb switches them off. Put it next to the line.',
+  resistor: 'Resistor: the robot drives slower from here on. Put it next to the line.',
+  battery: 'Battery: the robot drives faster from here on. Put it next to the line.',
   switch: 'Switch: the robot stops and waits for a clap, a loud noise or button B. Put it next to the line.'
 };
-const KEY = { arrow: 'Start here and drive this way', bulb: 'Light on for 30 cm', resistor: 'Half speed for 30 cm', battery: 'Faster for 30 cm', switch: 'Stop and wait for a clap or button B' };
+const KEY = { arrow: 'Start here and drive this way', bulb: 'All lights on, or off again', resistor: 'Slower from here on', battery: 'Faster from here on', switch: 'Stop and wait for a clap or button B' };
 $('key').innerHTML = Object.keys(KEY).map(k => `<li>${Sheet.icon(k)}<span>${KEY[k]}</span></li>`).join('');
 // Arrow and symbols, drawn on the page or recognized in the photo
 const symbolsNow = () => S.mode === 'draw' ? sheet.symbols : S.symbols.filter(s => Sheet.LETTERS[s.kind]);

@@ -412,11 +412,11 @@ while True:
 }
 
 // Link that hands the path to the robot over the home Wi-Fi (read by robot.py)
-function robotLink(address, r, laps, closed, smooth, speed, look) {
+function robotLink(address, r, laps, closed, smooth, speed, look, tap) {
   const host = address.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return null;
   const moves = r.last ? [...r.moves, [r.last, 0]] : r.moves;
-  return `http://${host}/path?m=${moves.map(m => m.join(',')).join(';')}&l=${closed ? laps : 1}&s=${smooth ? 1 : 0}&v=${speed}&k=${look}`;
+  return `http://${host}/path?m=${moves.map(m => m.join(',')).join(';')}&l=${closed ? laps : 1}&s=${smooth ? 1 : 0}&v=${speed}&k=${look}${tap ? `&go=1&n=${tap}` : ''}`;
 }
 
 // ---------- A pretend photo, for the example and for tests ----------

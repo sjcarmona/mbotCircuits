@@ -54,6 +54,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
 <label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits</small></label>
+<label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1">As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
 <label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 </div>
@@ -62,7 +63,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="addr"><b>Number on the robot's screen</b></label>
 <div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
 <p class="soft" id="sendHint" role="status"></p>
-<ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
+<ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot, unless Start is set to As soon as it arrives. In that case, put it in place before you tap Send. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
 <section><h2>First time only</h2>
 <p>The robot needs a small program that joins your Wi-Fi and waits for a path.</p>
 <ol><li>Copy the robot program.</li><li>On a computer, open <a href="https://ide.mblock.cc" target="_blank" rel="noopener">ide.mblock.cc</a>, choose Upload mode, connect the robot and open the Python tab.</li><li>Paste it, type in your Wi-Fi name and password, and upload.</li></ol>
@@ -73,10 +74,10 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 </main>
 <!-- Raise the number when reader.js changes, or browsers may keep the old one -->
-<script src="reader.js?v=7"></script>
+<script src="reader.js?v=8"></script>
 <script id="robotCode" type="text/plain">
 # mBot2 path receiver. Upload once, then send drawings from the web page.
-# Button B = drive the path. Button A = stop. Joystick down = check the wheels again.
+# Button B = drive the path (or let the web page start it). Button A = stop. Joystick down = check the wheels again.
 import cyberpi, mbot2, time, math, gc, network, socket
 
 WIFI_NAME = "your network name"
@@ -89,9 +90,11 @@ laps = 1
 smooth = False
 pace = SPEED    # driving speed, chosen on the web page
 look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
+started = []    # automatic starts already done, so that reloading a web page does not repeat one
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
-WHEEL_FILE = "wheels.txt"  # both files are kept on the robot
+WHEEL_FILE = "wheels.txt"  # all three files are kept on the robot
 PATH_FILE = "path.txt"
+WIFI_FILE = "wifi.txt"
 
 
 def show(text):
@@ -108,6 +111,7 @@ def ready():
 def read_path(link):
     # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8
     # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness
+    # It may also end in &go=1&n=123 to start by itself (see start_code)
     parts = {}
     for item in link.split("?")[1].split("&"):
         name, value = item.split("=")
@@ -123,6 +127,16 @@ def read_path(link):
     return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK))))
 
 
+def start_code(link):
+    # The number n, new for each tap on the page, or None if button B should start the path
+    items = link.split("&")
+    if "go=1" in items:
+        for item in items:
+            if item.startswith("n="):
+                return item
+    return None
+
+
 def save_path(link):
     try:
         with open(PATH_FILE, "w") as f:
@@ -136,7 +150,9 @@ def load_path():
     global path, laps, smooth, pace, look_cm
     try:
         with open(PATH_FILE) as f:
-            path, laps, smooth, pace, look_cm = read_path(f.read())
+            link = f.read()
+        path, laps, smooth, pace, look_cm = read_path(link)
+        started.append(start_code(link))
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
 
@@ -333,9 +349,21 @@ def drive_path():
     return None
 
 
-def run_path():
+def count_down():
+    # Returns False if button A is pressed
+    for n in (3, 2, 1):
+        show("Starting in " + str(n) + "\nA = cancel")
+        cyberpi.audio.play_tone(600, 0.1)
+        for i in range(10):
+            if cyberpi.controller.is_press("a"):
+                return False
+            time.sleep(0.1)
+    return True
+
+
+def run_path(wait=2):
     show("Driving\nA = stop")
-    time.sleep(2)  # time to take your hand away
+    time.sleep(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
     if problem:
@@ -343,14 +371,16 @@ def run_path():
         time.sleep(2)
 
 
-def answer(client):
+def answer(client, may_start):
+    # Returns True if the robot should start by itself
     global path, laps, smooth, pace, look_cm
+    start = False
     client.settimeout(2)
     request = b""
     while b"\r\n\r\n" not in request and len(request) < 8000:
         data = client.recv(1024)
         if not data:
-            return
+            return False
         request = request + data
     link = request.split(b" ")[1].decode()
     if link.startswith("/path?"):
@@ -358,6 +388,12 @@ def answer(client):
             path, laps, smooth, pace, look_cm = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
+            code = start_code(link)
+            if code and code not in started:
+                started.append(code)
+                if may_start:
+                    start = True
+                    text = "Path received!</h1><p>The robot starts in 3 seconds. Button A stops it."
             cyberpi.audio.play_tone(900, 0.2)
             ready()
         except (ValueError, KeyError, IndexError):
@@ -366,6 +402,31 @@ def answer(client):
         text = "mBot2 is ready.</h1><p>Send a path from the drawing page."
     page = "<!DOCTYPE html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:20px'><h1>" + text
     client.sendall(("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n" + page).encode())
+    return start
+
+
+def load_wifi():
+    # Real Wi-Fi details in this program are saved. Without them, the saved ones are used.
+    global WIFI_NAME, WIFI_PASSWORD
+    if not WIFI_NAME.startswith("your "):
+        details = WIFI_NAME + "\n" + WIFI_PASSWORD
+        saved = ""
+        try:
+            with open(WIFI_FILE, "w") as f:
+                f.write(details)
+            with open(WIFI_FILE) as f:
+                saved = f.read()
+        except OSError:
+            pass  # they still work from the program
+        show("Wi-Fi saved" if saved == details else "Wi-Fi not saved")
+        time.sleep(2)
+        return True
+    try:
+        with open(WIFI_FILE) as f:
+            WIFI_NAME, WIFI_PASSWORD = f.read().strip("\r\n").split("\n")
+        return True
+    except (OSError, ValueError):
+        return False  # nothing saved yet
 
 
 def connect():
@@ -418,6 +479,12 @@ def connect():
 
 load_wheels()
 load_path()
+if not load_wifi():
+    while True:
+        show("No Wi-Fi saved" + ("\nB = last path" if path else ""))
+        while not (path and cyberpi.controller.is_press("b")):
+            time.sleep(0.1)
+        run_path()  # the saved path needs no Wi-Fi
 address = connect()
 while cyberpi.controller.is_press("down"):
     time.sleep(0.05)  # so that it does not start a wheel check
@@ -428,25 +495,35 @@ server.bind(("0.0.0.0", 80))
 server.listen(2)
 server.settimeout(0.1)
 ready()
+may_start = False  # a path that was sent while driving must not start by itself later
 
 while True:
+    start = False
     if path and cyberpi.controller.is_press("b"):
         run_path()
+        may_start = False
         ready()
     if cyberpi.controller.is_press("down"):
         time.sleep(1)  # time to take your hand away
         show("Wheels OK" if check_wheels() else "Wheel check\nfailed")
         time.sleep(2)
+        may_start = False
         ready()
     try:
         client = server.accept()[0]
     except OSError:
+        may_start = True  # nobody was waiting
         continue
     try:
-        answer(client)
+        start = answer(client, may_start)
     except Exception:  # a broken request must not stop the robot
         pass
     client.close()
+    if start:
+        if count_down():
+            run_path(0)
+        may_start = False
+        ready()
 </script>
 <script>
 {
@@ -456,7 +533,7 @@ const pc = $('photo'), px = pc.getContext('2d'), qc = $('path'), qx = qc.getCont
 const INK = '#1746d1', GO = '#e0301e';
 
 // Remember the settings in this browser
-const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'tol', 'ink', 'addr'];
+const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'begin', 'tol', 'ink', 'addr'];
 try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
 const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify(Object.fromEntries(saved.map(k => [k, $(k).value])))); } catch {} };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
@@ -527,9 +604,12 @@ function plan() {
   link(); drawPath();
 }
 function link() {
-  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8)) : null;
+  const auto = $('begin').value === '1';
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), auto ? Date.now() : 0) : null;
+  $('send').textContent = auto ? 'Send and start' : 'Send to robot';
+  // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');
-  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : '';
+  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : '';
 }
 function drawPath(robot) {
   const f = S.flat, k = R.PPM; qc.width = f.width; qc.height = f.height;
@@ -590,7 +670,8 @@ $('auto').onclick = findCorners;
 $('flip').onclick = () => { S.flip = !S.flip; read(); };
 $('paper').onchange = read;
 $('ink').onchange = trace;
-$('style').onchange = $('speed').onchange = $('smoothness').onchange = plan;
+$('style').onchange = $('speed').onchange = $('smoothness').onchange = $('begin').onchange = plan;
+$('send').addEventListener('click', link);
 for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
 async function copy(button, text) {
   const was = button.dataset.t ||= button.textContent;

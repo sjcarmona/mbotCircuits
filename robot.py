@@ -1,5 +1,5 @@
 # mBot2 path receiver. Upload once, then send drawings from the web page.
-# Button B = drive the path. Button A = stop. Joystick down = check the wheels again.
+# Button B = drive the path (or let the web page start it). Button A = stop. Joystick down = check the wheels again.
 import cyberpi, mbot2, time, math, gc, network, socket
 
 WIFI_NAME = "your network name"
@@ -12,9 +12,11 @@ laps = 1
 smooth = False
 pace = SPEED    # driving speed, chosen on the web page
 look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
+started = []    # automatic starts already done, so that reloading a web page does not repeat one
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
-WHEEL_FILE = "wheels.txt"  # both files are kept on the robot
+WHEEL_FILE = "wheels.txt"  # all three files are kept on the robot
 PATH_FILE = "path.txt"
+WIFI_FILE = "wifi.txt"
 
 
 def show(text):
@@ -31,6 +33,7 @@ def ready():
 def read_path(link):
     # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8
     # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness
+    # It may also end in &go=1&n=123 to start by itself (see start_code)
     parts = {}
     for item in link.split("?")[1].split("&"):
         name, value = item.split("=")
@@ -46,6 +49,16 @@ def read_path(link):
     return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK))))
 
 
+def start_code(link):
+    # The number n, new for each tap on the page, or None if button B should start the path
+    items = link.split("&")
+    if "go=1" in items:
+        for item in items:
+            if item.startswith("n="):
+                return item
+    return None
+
+
 def save_path(link):
     try:
         with open(PATH_FILE, "w") as f:
@@ -59,7 +72,9 @@ def load_path():
     global path, laps, smooth, pace, look_cm
     try:
         with open(PATH_FILE) as f:
-            path, laps, smooth, pace, look_cm = read_path(f.read())
+            link = f.read()
+        path, laps, smooth, pace, look_cm = read_path(link)
+        started.append(start_code(link))
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
 
@@ -256,9 +271,21 @@ def drive_path():
     return None
 
 
-def run_path():
+def count_down():
+    # Returns False if button A is pressed
+    for n in (3, 2, 1):
+        show("Starting in " + str(n) + "\nA = cancel")
+        cyberpi.audio.play_tone(600, 0.1)
+        for i in range(10):
+            if cyberpi.controller.is_press("a"):
+                return False
+            time.sleep(0.1)
+    return True
+
+
+def run_path(wait=2):
     show("Driving\nA = stop")
-    time.sleep(2)  # time to take your hand away
+    time.sleep(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
     if problem:
@@ -266,14 +293,16 @@ def run_path():
         time.sleep(2)
 
 
-def answer(client):
+def answer(client, may_start):
+    # Returns True if the robot should start by itself
     global path, laps, smooth, pace, look_cm
+    start = False
     client.settimeout(2)
     request = b""
     while b"\r\n\r\n" not in request and len(request) < 8000:
         data = client.recv(1024)
         if not data:
-            return
+            return False
         request = request + data
     link = request.split(b" ")[1].decode()
     if link.startswith("/path?"):
@@ -281,6 +310,12 @@ def answer(client):
             path, laps, smooth, pace, look_cm = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
+            code = start_code(link)
+            if code and code not in started:
+                started.append(code)
+                if may_start:
+                    start = True
+                    text = "Path received!</h1><p>The robot starts in 3 seconds. Button A stops it."
             cyberpi.audio.play_tone(900, 0.2)
             ready()
         except (ValueError, KeyError, IndexError):
@@ -289,6 +324,31 @@ def answer(client):
         text = "mBot2 is ready.</h1><p>Send a path from the drawing page."
     page = "<!DOCTYPE html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:20px'><h1>" + text
     client.sendall(("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n" + page).encode())
+    return start
+
+
+def load_wifi():
+    # Real Wi-Fi details in this program are saved. Without them, the saved ones are used.
+    global WIFI_NAME, WIFI_PASSWORD
+    if not WIFI_NAME.startswith("your "):
+        details = WIFI_NAME + "\n" + WIFI_PASSWORD
+        saved = ""
+        try:
+            with open(WIFI_FILE, "w") as f:
+                f.write(details)
+            with open(WIFI_FILE) as f:
+                saved = f.read()
+        except OSError:
+            pass  # they still work from the program
+        show("Wi-Fi saved" if saved == details else "Wi-Fi not saved")
+        time.sleep(2)
+        return True
+    try:
+        with open(WIFI_FILE) as f:
+            WIFI_NAME, WIFI_PASSWORD = f.read().strip("\r\n").split("\n")
+        return True
+    except (OSError, ValueError):
+        return False  # nothing saved yet
 
 
 def connect():
@@ -341,6 +401,12 @@ def connect():
 
 load_wheels()
 load_path()
+if not load_wifi():
+    while True:
+        show("No Wi-Fi saved" + ("\nB = last path" if path else ""))
+        while not (path and cyberpi.controller.is_press("b")):
+            time.sleep(0.1)
+        run_path()  # the saved path needs no Wi-Fi
 address = connect()
 while cyberpi.controller.is_press("down"):
     time.sleep(0.05)  # so that it does not start a wheel check
@@ -351,22 +417,32 @@ server.bind(("0.0.0.0", 80))
 server.listen(2)
 server.settimeout(0.1)
 ready()
+may_start = False  # a path that was sent while driving must not start by itself later
 
 while True:
+    start = False
     if path and cyberpi.controller.is_press("b"):
         run_path()
+        may_start = False
         ready()
     if cyberpi.controller.is_press("down"):
         time.sleep(1)  # time to take your hand away
         show("Wheels OK" if check_wheels() else "Wheel check\nfailed")
         time.sleep(2)
+        may_start = False
         ready()
     try:
         client = server.accept()[0]
     except OSError:
+        may_start = True  # nobody was waiting
         continue
     try:
-        answer(client)
+        start = answer(client, may_start)
     except Exception:  # a broken request must not stop the robot
         pass
     client.close()
+    if start:
+        if count_down():
+            run_path(0)
+        may_start = False
+        ready()

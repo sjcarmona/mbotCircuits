@@ -19,6 +19,8 @@ Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
 3. Open [ide.mblock.cc](https://ide.mblock.cc), choose Upload mode, connect the robot and open the Python tab. Paste and upload.
 4. The robot shows its address, such as 192.168.1.50.
 
+The first upload needs `make_upload.py`. The robot should then remember the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot shows "No Wi-Fi saved", use `make_upload.py` again.
+
 Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the repository.
 
 ## Drive a drawing
@@ -28,6 +30,8 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 3. Set the scale (1:3 means 10 cm on paper is 30 cm on the floor), the start and the direction.
 4. Type the robot's address and tap Send to robot.
 5. Put the robot at the start, pointing along the arrow, and press B. Press A to stop.
+
+To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
 

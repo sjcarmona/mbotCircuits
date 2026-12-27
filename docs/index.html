@@ -415,17 +415,17 @@ function circuit(line, symbols, arrow) {
   return [...out, ...put([[[-17, 0], [17, 0]], [[7, -7], [17, 0], [7, 7]]], arrow, 1)];
 }
 const turns = Array.from({ length: 111 }, (_, i) => { const a = i / 110 * 5.5 * Math.PI, r = 6 + 54 * i / 110; return [118 - r * Math.sin(a), 88 + r * Math.cos(a)]; });
-const EXAMPLES = {
-  Circuit: () => circuit([[45, 45], [250, 43], [251, 160], [44, 162], [45, 45]], [['resistor', .14], ['bulb', .41], ['switch', .66], ['battery', .9]], { x: 95, y: 184, a: 0 }),
+const EXAMPLES = { // the first one is shown when the page opens
+  'Star track': () => [R.curve(Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI, r = 66 + 16 * Math.cos(6 * a); return [148 + 1.15 * r * Math.cos(a), 105 + r * Math.sin(a)]; }), true)],
   Snail: () => [[...turns, ...R.curve([turns[110], [185, 118], [205, 140], [226, 118], [232, 80], [250, 62], [266, 78], [262, 104], [250, 140], [228, 168], [180, 174], [60, 174]])]],
-  Flower: () => [R.curve(Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI, r = 66 + 16 * Math.cos(6 * a); return [148 + 1.15 * r * Math.cos(a), 105 + r * Math.sin(a)]; }), true)],
-  Track: () => circuit([[40, 35], [130, 35], [130, 100], [175, 100], [175, 35], [262, 35], [262, 165], [40, 165], [40, 35]], [['battery', .054], ['bulb', .369], ['resistor', .5], ['switch', .711], ['bulb', .922]], { x: 85, y: 187, a: Math.PI })
+  'Electronic 1': () => circuit([[45, 45], [250, 43], [251, 160], [44, 162], [45, 45]], [['resistor', .14], ['bulb', .41], ['switch', .66], ['battery', .9]], { x: 95, y: 184, a: 0 }),
+  'Electronic 2': () => circuit([[40, 35], [130, 35], [130, 100], [175, 100], [175, 35], [262, 35], [262, 165], [40, 165], [40, 35]], [['battery', .054], ['bulb', .369], ['resistor', .5], ['switch', .711], ['bulb', .922]], { x: 85, y: 187, a: Math.PI })
 };
 for (const name in EXAMPLES) {
   const b = document.createElement('button'); b.textContent = name; $('examples').append(b);
   b.onclick = () => usePhoto(R.pretendPhoto(EXAMPLES[name](), { pen: 3 }), true);
 }
-usePhoto(R.pretendPhoto(EXAMPLES.Circuit(), { pen: 3 }), true);
+usePhoto(R.pretendPhoto(Object.values(EXAMPLES)[0](), { pen: 3 }), true);
 try { sheet.load(localStorage.getItem('drawing-path-sheet') || '[]'); if (localStorage.getItem('drawing-path-mode') === 'draw') setMode('draw'); } catch {}
 }
 </script></body></html>

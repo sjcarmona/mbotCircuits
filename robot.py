@@ -7,6 +7,7 @@ WIFI_PASSWORD = "your password"
 SPEED = 30      # wheel speed in RPM for turns and the wheel check
 NOSE = 9        # cm from the wheels to the distance sensor
 LASTS = 30      # how many cm the light, slow and fast symbols last
+LOUD = 70       # a noise at least this loud (0 to 100) works like button B at a switch
 LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
 
 path = []       # (degrees to turn, cm to drive)
@@ -157,7 +158,7 @@ def do_actions(done):
         elif letter == "f":  # battery: faster
             rate = min(100, pace * 8 // 5)
             rate_end = done + LASTS
-        elif letter == "w" and not wait_for_button():  # switch: wait
+        elif letter == "w" and not wait_for_go():  # switch: wait
             return False
     return True
 
@@ -169,14 +170,18 @@ def light_off():
         lamp_end = 0
 
 
-def wait_for_button():
-    # Returns False if button A is pressed
+def wait_for_go():
+    # Goes on after button B, a clap or a loud noise. Returns False if button A is pressed.
     mbot2.drive_speed(0, 0)
-    show("Switch\nB = go on\nA = stop")
+    show("Clap or B\n= go on\nA = stop")
     cyberpi.audio.play_tone(700, 0.2)
-    while not cyberpi.controller.is_press("b"):
+    time.sleep(0.5)  # so that it does not hear its own beep
+    quiet = noise = cyberpi.get_loudness("maximum")  # 0 to 100
+    while not cyberpi.controller.is_press("b") and noise < max(LOUD, min(quiet + 30, 90)):
         if cyberpi.controller.is_press("a"):
             return False
+        noise = cyberpi.get_loudness("maximum")
+        quiet = min(quiet, noise)
         time.sleep(0.05)
     show("Driving\nA = stop")
     return True

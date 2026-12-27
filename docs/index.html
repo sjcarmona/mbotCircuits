@@ -50,7 +50,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <canvas id="draw" aria-label="Sheet to draw on"></canvas>
 <div class="row"><button id="pen" aria-pressed="true">Draw</button><button id="move" aria-pressed="false">Move</button><button id="undo">Undo</button><button id="remove">Delete</button><button id="clear">Clear all</button></div>
 <div class="row" role="group" aria-label="Add a shape or the start arrow"><button data-add="circle" title="Circle"></button><button data-add="oval" title="Oval"></button><button data-add="square" title="Square"></button><button data-add="eight" title="Figure eight"></button><button data-add="arrow" title="Start arrow"></button></div>
-<div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: light on"></button><button data-add="resistor" title="Resistor: drive slowly"></button><button data-add="battery" title="Battery: drive faster"></button><button data-add="switch" title="Switch: stop and wait for button B"></button></div></div></section>
+<div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: light on"></button><button data-add="resistor" title="Resistor: drive slowly"></button><button data-add="battery" title="Battery: drive faster"></button><button data-add="switch" title="Switch: stop and wait for a clap or button B"></button></div></div></section>
 <section><h2>Robot path</h2><p class="soft">Tap the line where the robot should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
 <p id="facts" aria-live="polite"></p><div class="note" id="note" role="status"></div>
@@ -96,6 +96,7 @@ WIFI_PASSWORD = "your password"
 SPEED = 30      # wheel speed in RPM for turns and the wheel check
 NOSE = 9        # cm from the wheels to the distance sensor
 LASTS = 30      # how many cm the light, slow and fast symbols last
+LOUD = 70       # a noise at least this loud (0 to 100) works like button B at a switch
 LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
 
 path = []       # (degrees to turn, cm to drive)
@@ -246,7 +247,7 @@ def do_actions(done):
         elif letter == "f":  # battery: faster
             rate = min(100, pace * 8 // 5)
             rate_end = done + LASTS
-        elif letter == "w" and not wait_for_button():  # switch: wait
+        elif letter == "w" and not wait_for_go():  # switch: wait
             return False
     return True
 
@@ -258,14 +259,18 @@ def light_off():
         lamp_end = 0
 
 
-def wait_for_button():
-    # Returns False if button A is pressed
+def wait_for_go():
+    # Goes on after button B, a clap or a loud noise. Returns False if button A is pressed.
     mbot2.drive_speed(0, 0)
-    show("Switch\nB = go on\nA = stop")
+    show("Clap or B\n= go on\nA = stop")
     cyberpi.audio.play_tone(700, 0.2)
-    while not cyberpi.controller.is_press("b"):
+    time.sleep(0.5)  # so that it does not hear its own beep
+    quiet = noise = cyberpi.get_loudness("maximum")  # 0 to 100
+    while not cyberpi.controller.is_press("b") and noise < max(LOUD, min(quiet + 30, 90)):
         if cyberpi.controller.is_press("a"):
             return False
+        noise = cyberpi.get_loudness("maximum")
+        quiet = min(quiet, noise)
         time.sleep(0.05)
     show("Driving\nA = stop")
     return True
@@ -717,7 +722,7 @@ const HINTS = {
   bulb: 'Bulb: the light goes on for 30 cm of driving. Put it next to the line.',
   resistor: 'Resistor: the robot drives at half speed for 30 cm. Put it next to the line.',
   battery: 'Battery: the robot drives faster for 30 cm. Put it next to the line.',
-  switch: 'Switch: the robot stops and waits until you press B. Put it next to the line.'
+  switch: 'Switch: the robot stops and waits for a clap, a loud noise or button B. Put it next to the line.'
 };
 function drawButtons() {
   $('pen').setAttribute('aria-pressed', sheet.tool === 'pen'); $('move').setAttribute('aria-pressed', sheet.tool === 'move');

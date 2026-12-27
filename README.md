@@ -41,7 +41,7 @@ In Draw here you can also put symbols next to the line. They need the latest `ro
 - Bulb: the light goes on for 30 cm of driving.
 - Resistor: the robot drives at half speed for 30 cm.
 - Battery: the robot drives faster for 30 cm.
-- Switch: the robot stops and waits until you press B.
+- Switch: the robot stops and waits for a clap, a loud noise or button B.
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
 

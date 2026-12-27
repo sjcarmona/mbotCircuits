@@ -19,7 +19,7 @@ Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
 3. Open [ide.mblock.cc](https://ide.mblock.cc), choose Upload mode, connect the robot and open the Python tab. Paste and upload.
 4. The robot shows its address, such as 192.168.1.50.
 
-The first upload needs `make_upload.py`. The robot should then remember the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot shows "No Wi-Fi saved", use `make_upload.py` again.
+The first upload needs `make_upload.py`. The robot then remembers the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot shows "No Wi-Fi saved", use `make_upload.py` again.
 
 Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the repository.
 
@@ -34,6 +34,8 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
+
+With Obstacles set to Stop and wait, the robot stops when something is close in front of it and goes on when the way is clear. It only sees what is straight ahead.
 
 With smooth driving, the robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
 

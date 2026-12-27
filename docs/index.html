@@ -51,6 +51,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="scale">Scale<span class="scale">1: <input id="scale" type="number" min="1" max="20" step="0.5" value="3"></span><small id="scaleHint"></small></label>
 <label for="style">Driving<select id="style"><option value="smooth">Smooth</option><option value="stops">With stops</option></select><small>Smooth and Speed need the latest robot program</small></label>
 <label for="speed">Speed<select id="speed"><option value="20">Slow</option><option value="30" selected>Normal</option><option value="50">Fast</option><option value="80">Very fast</option></select><small>Slower follows the line better</small></label>
+<label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
 <label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits</small></label>
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
@@ -72,7 +73,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 </main>
 <!-- Raise the number when reader.js changes, or browsers may keep the old one -->
-<script src="reader.js?v=6"></script>
+<script src="reader.js?v=7"></script>
 <script id="robotCode" type="text/plain">
 # mBot2 path receiver. Upload once, then send drawings from the web page.
 # Button B = drive the path. Button A = stop. Joystick down = check the wheels again.
@@ -87,6 +88,7 @@ path = []       # (degrees to turn, cm to drive)
 laps = 1
 smooth = False
 pace = SPEED    # driving speed, chosen on the web page
+look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
 WHEEL_FILE = "wheels.txt"  # both files are kept on the robot
 PATH_FILE = "path.txt"
@@ -104,8 +106,8 @@ def ready():
 
 
 def read_path(link):
-    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30
-    # m = moves, l = laps, s = 1 for smooth driving, v = speed
+    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8
+    # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness
     parts = {}
     for item in link.split("?")[1].split("&"):
         name, value = item.split("=")
@@ -118,7 +120,7 @@ def read_path(link):
         if abs(turn) > 360 or cm < 0 or cm > 1000:
             raise ValueError("move")
         moves.append((turn, cm))
-    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED))))
+    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK))))
 
 
 def save_path(link):
@@ -131,10 +133,10 @@ def save_path(link):
 
 def load_path():
     # The last path received, so that it survives switching off
-    global path, laps, smooth, pace
+    global path, laps, smooth, pace, look_cm
     try:
         with open(PATH_FILE) as f:
-            path, laps, smooth, pace = read_path(f.read())
+            path, laps, smooth, pace, look_cm = read_path(f.read())
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
 
@@ -217,12 +219,13 @@ def make_points():
     step = max(1, total / 600)
     points = [(0.0, 0.0)]
     corners = []  # sharp corners, where the robot turns on the spot
+    sharp = 50 if look_cm < 8 else 100  # degrees
     x = y = heading = 0.0
     for turn, cm in path:
         heading = heading + math.radians(turn)
         if not cm:
             continue
-        if abs(turn) > 50:
+        if abs(turn) > sharp:
             corners.append(len(points) - 1)
         n = max(1, int(cm / step + 0.5))
         for i in range(1, n + 1):
@@ -240,7 +243,7 @@ def drive_smooth():
     left_cm, right_cm, width = wheels
     n = len(points) - 1
     end = n * laps
-    look = max(LOOK, pace / 7)
+    look = max(look_cm, pace / 7)
     ahead = max(2, int(look / step + 0.5))
     corners = [c + n * lap for lap in range(laps) for c in corners] + [end]
     x = y = heading = 0.0
@@ -341,7 +344,7 @@ def run_path():
 
 
 def answer(client):
-    global path, laps, smooth, pace
+    global path, laps, smooth, pace, look_cm
     client.settimeout(2)
     request = b""
     while b"\r\n\r\n" not in request and len(request) < 8000:
@@ -352,7 +355,7 @@ def answer(client):
     link = request.split(b" ")[1].decode()
     if link.startswith("/path?"):
         try:
-            path, laps, smooth, pace = read_path(link)
+            path, laps, smooth, pace, look_cm = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
             cyberpi.audio.play_tone(900, 0.2)
@@ -453,7 +456,7 @@ const pc = $('photo'), px = pc.getContext('2d'), qc = $('path'), qx = qc.getCont
 const INK = '#1746d1', GO = '#e0301e';
 
 // Remember the settings in this browser
-const saved = ['scale', 'style', 'speed', 'paper', 'laps', 'tol', 'ink', 'addr'];
+const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'tol', 'ink', 'addr'];
 try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
 const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify(Object.fromEntries(saved.map(k => [k, $(k).value])))); } catch {} };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
@@ -507,7 +510,8 @@ function plan() {
       : 'I could not see a line. Check the corners, or move Pen darkness to the left. A thick, dark pen works best.';
     return drawPath();
   }
-  const smooth = $('style').value === 'smooth', o = { closed: t.closed, start: S.start, reverse: S.reverse, scale };
+  const smooth = $('style').value === 'smooth'; $('smoothness').disabled = !smooth;
+  const o = { closed: t.closed, start: S.start, reverse: S.reverse, scale };
   const stops = R.makeMoves(t.line, { ...o, tol });
   // Smooth driving gets a finer path, because extra points do not make the robot stop
   const m = S.moves = smooth ? R.makeMoves(t.line, { ...o, tol: Math.max(.15 * scale, tol / 3) }) : stops;
@@ -523,7 +527,7 @@ function plan() {
   link(); drawPath();
 }
 function link() {
-  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30)) : null;
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8)) : null;
   if (l) $('send').href = l; else $('send').removeAttribute('href');
   $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : '';
 }
@@ -586,7 +590,7 @@ $('auto').onclick = findCorners;
 $('flip').onclick = () => { S.flip = !S.flip; read(); };
 $('paper').onchange = read;
 $('ink').onchange = trace;
-$('style').onchange = $('speed').onchange = plan;
+$('style').onchange = $('speed').onchange = $('smoothness').onchange = plan;
 for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
 async function copy(button, text) {
   const was = button.dataset.t ||= button.textContent;

@@ -11,6 +11,7 @@ path = []       # (degrees to turn, cm to drive)
 laps = 1
 smooth = False
 pace = SPEED    # driving speed, chosen on the web page
+look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
 WHEEL_FILE = "wheels.txt"  # both files are kept on the robot
 PATH_FILE = "path.txt"
@@ -28,8 +29,8 @@ def ready():
 
 
 def read_path(link):
-    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30
-    # m = moves, l = laps, s = 1 for smooth driving, v = speed
+    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8
+    # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness
     parts = {}
     for item in link.split("?")[1].split("&"):
         name, value = item.split("=")
@@ -42,7 +43,7 @@ def read_path(link):
         if abs(turn) > 360 or cm < 0 or cm > 1000:
             raise ValueError("move")
         moves.append((turn, cm))
-    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED))))
+    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK))))
 
 
 def save_path(link):
@@ -55,10 +56,10 @@ def save_path(link):
 
 def load_path():
     # The last path received, so that it survives switching off
-    global path, laps, smooth, pace
+    global path, laps, smooth, pace, look_cm
     try:
         with open(PATH_FILE) as f:
-            path, laps, smooth, pace = read_path(f.read())
+            path, laps, smooth, pace, look_cm = read_path(f.read())
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
 
@@ -141,12 +142,13 @@ def make_points():
     step = max(1, total / 600)
     points = [(0.0, 0.0)]
     corners = []  # sharp corners, where the robot turns on the spot
+    sharp = 50 if look_cm < 8 else 100  # degrees
     x = y = heading = 0.0
     for turn, cm in path:
         heading = heading + math.radians(turn)
         if not cm:
             continue
-        if abs(turn) > 50:
+        if abs(turn) > sharp:
             corners.append(len(points) - 1)
         n = max(1, int(cm / step + 0.5))
         for i in range(1, n + 1):
@@ -164,7 +166,7 @@ def drive_smooth():
     left_cm, right_cm, width = wheels
     n = len(points) - 1
     end = n * laps
-    look = max(LOOK, pace / 7)
+    look = max(look_cm, pace / 7)
     ahead = max(2, int(look / step + 0.5))
     corners = [c + n * lap for lap in range(laps) for c in corners] + [end]
     x = y = heading = 0.0
@@ -265,7 +267,7 @@ def run_path():
 
 
 def answer(client):
-    global path, laps, smooth, pace
+    global path, laps, smooth, pace, look_cm
     client.settimeout(2)
     request = b""
     while b"\r\n\r\n" not in request and len(request) < 8000:
@@ -276,7 +278,7 @@ def answer(client):
     link = request.split(b" ")[1].decode()
     if link.startswith("/path?"):
         try:
-            path, laps, smooth, pace = read_path(link)
+            path, laps, smooth, pace, look_cm = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
             cyberpi.audio.play_tone(900, 0.2)

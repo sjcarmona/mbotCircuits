@@ -29,6 +29,8 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 4. Type the robot's address and tap Send to robot.
 5. Put the robot at the start, pointing along the arrow, and press B. Press A to stop.
 
+Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
+
 With smooth driving, the robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
 
 The photo is processed in the browser and is not uploaded.

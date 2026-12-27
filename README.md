@@ -1,4 +1,4 @@
-# Drawing to Robot Path
+# mbotCircuits: Drawing to Robot Path
 
 **A browser-based computer vision and trajectory-control system for educational robotics**
 

@@ -83,3 +83,7 @@ This project follows **one continuous line**. It is not a general drawing-to-rob
 - In a photo it knows only the start arrow and the four symbols above, and it can get them wrong. Correct them under Symbols found, below the path.
 
 Check the blue path on the page before you send it.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Santiago Javier Carmona, Geneva.

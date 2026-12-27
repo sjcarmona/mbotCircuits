@@ -16,7 +16,8 @@ p{margin:0 0 10px;max-width:66ch}.soft{color:var(--soft)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px;align-items:start}
 canvas{display:block;width:100%;border-radius:6px;border:1px solid var(--line)}
 #photo{touch-action:pan-y}#draw{touch-action:none;cursor:crosshair}[hidden]{display:none!important}
-button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.45;cursor:default}#path{cursor:crosshair}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}[data-add]{padding:4px 10px;display:inline-flex;align-items:center}[data-add] svg{width:44px;height:32px;display:block}
+button:disabled{opacity:.45;cursor:default}#path{cursor:crosshair}
 button,.pick,select,input[type=number]{font:700 16px "Nunito Sans",system-ui,sans-serif;min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
 button,.pick{cursor:pointer}.main{background:var(--blue);color:var(--on);border-color:var(--blue)}
 header .pick{background:#1b1d24;color:#fff;border-color:#1b1d24;display:inline-flex;align-items:center}
@@ -48,7 +49,8 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <div id="drawBox" hidden><p class="soft" id="drawHint"></p>
 <canvas id="draw" aria-label="Sheet to draw on"></canvas>
 <div class="row"><button id="pen" aria-pressed="true">Draw</button><button id="move" aria-pressed="false">Move</button><button id="undo">Undo</button><button id="remove">Delete</button><button id="clear">Clear all</button></div>
-<div class="row" role="group" aria-label="Add a shape"><button data-add="circle">Circle</button><button data-add="oval">Oval</button><button data-add="square">Square</button><button data-add="eight">Figure eight</button><button data-add="arrow">Start arrow</button></div></div></section>
+<div class="row" role="group" aria-label="Add a shape or the start arrow"><button data-add="circle" title="Circle"></button><button data-add="oval" title="Oval"></button><button data-add="square" title="Square"></button><button data-add="eight" title="Figure eight"></button><button data-add="arrow" title="Start arrow"></button></div>
+<div class="row" role="group" aria-label="Add a symbol for the robot"><button data-add="bulb" title="Bulb: light on"></button><button data-add="resistor" title="Resistor: drive slowly"></button><button data-add="battery" title="Battery: drive faster"></button><button data-add="switch" title="Switch: stop and wait for button B"></button></div></div></section>
 <section><h2>Robot path</h2><p class="soft">Tap the line where the robot should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
 <p id="facts" aria-live="polite"></p><div class="note" id="note" role="status"></div>
@@ -82,8 +84,8 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=9"></script>
-<script src="draw.js?v=1"></script>
+<script src="reader.js?v=10"></script>
+<script src="draw.js?v=2"></script>
 <script id="robotCode" type="text/plain">
 # mBot2 path receiver. Upload once, then send drawings from the web page.
 # Button B = drive the path (or let the web page start it). Button A = stop. Joystick down = check the wheels again.
@@ -93,6 +95,7 @@ WIFI_NAME = "your network name"
 WIFI_PASSWORD = "your password"
 SPEED = 30      # wheel speed in RPM for turns and the wheel check
 NOSE = 9        # cm from the wheels to the distance sensor
+LASTS = 30      # how many cm the light, slow and fast symbols last
 LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
 
 path = []       # (degrees to turn, cm to drive)
@@ -102,6 +105,10 @@ pace = SPEED    # driving speed, chosen on the web page
 look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
 started = []    # automatic starts already done, so that reloading a web page does not repeat one
 watch = False   # stop for obstacles, chosen on the web page
+actions = []    # (cm along the path, letter), from the symbols drawn next to the line
+due = []        # the actions still to come in this drive
+rate = SPEED    # the speed right now: pace, or slower or faster after a symbol
+rate_end = lamp_end = 0  # where that and the light end, in cm
 wheels = None   # cm per degree of the left and right wheel, and cm between the wheels
 WHEEL_FILE = "wheels.txt"  # all three files are kept on the robot
 PATH_FILE = "path.txt"
@@ -120,9 +127,9 @@ def ready():
 
 
 def read_path(link):
-    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8&o=1
+    # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8&o=1&a=20,b;55.5,w
     # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness,
-    # o = 1 to stop for obstacles
+    # o = 1 to stop for obstacles, a = symbols: cm along the path, and b, r, f or w (see do_actions)
     # It may also end in &go=1&n=123 to start by itself (see start_code)
     parts = {}
     for item in link.split("?")[1].split("&"):
@@ -136,7 +143,12 @@ def read_path(link):
         if abs(turn) > 360 or cm < 0 or cm > 1000:
             raise ValueError("move")
         moves.append((turn, cm))
-    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK)))), parts.get("o") == "1"
+    symbols = []
+    for symbol in parts.get("a", "").split(";"):
+        if symbol:
+            cm, letter = symbol.split(",")
+            symbols.append((float(cm), letter))
+    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK)))), parts.get("o") == "1", symbols
 
 
 def start_code(link):
@@ -159,11 +171,11 @@ def save_path(link):
 
 def load_path():
     # The last path received, so that it survives switching off
-    global path, laps, smooth, pace, look_cm, watch
+    global path, laps, smooth, pace, look_cm, watch, actions
     try:
         with open(PATH_FILE) as f:
             link = f.read()
-        path, laps, smooth, pace, look_cm, watch = read_path(link)
+        path, laps, smooth, pace, look_cm, watch, actions = read_path(link)
         started.append(start_code(link))
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
@@ -175,7 +187,7 @@ def look_ahead():
     # How many cm away something is, or None if nothing is close
     if watch:
         gap = mbuild.ultrasonic2.get(1)
-        if gap < 10 + pace / 5:
+        if gap < 10 + rate / 5:
             return gap
     return None
 
@@ -199,8 +211,62 @@ def wait_until_clear():
     while clear < 10:  # clear for one second
         if cyberpi.controller.is_press("a"):
             return False
-        clear = clear + 1 if mbuild.ultrasonic2.get(1) > 13 + pace / 5 else 0
+        clear = clear + 1 if mbuild.ultrasonic2.get(1) > 13 + rate / 5 else 0
         time.sleep(0.1)
+    show("Driving\nA = stop")
+    return True
+
+
+# ---- Symbols: b = bulb, r = resistor, f = battery, w = switch ----
+
+def start_actions():
+    global due, rate, rate_end, lamp_end
+    lap_cm = sum([cm for turn, cm in path])
+    due = sorted([(cm + lap_cm * lap, letter) for lap in range(laps) for cm, letter in actions])
+    rate = pace
+    rate_end = lamp_end = 0
+
+
+def do_actions(done):
+    # done = cm driven so far. Returns False if button A is pressed.
+    global rate, rate_end, lamp_end
+    if rate_end and done > rate_end:
+        rate = pace
+        rate_end = 0
+    if lamp_end and done > lamp_end:
+        light_off()
+    while due and done >= due[0][0]:
+        letter = due.pop(0)[1]
+        if letter == "b":    # bulb: light on
+            cyberpi.led.on(255, 180, 0)
+            lamp_end = done + LASTS
+        elif letter == "r":  # resistor: slower
+            rate = max(10, pace // 2)
+            rate_end = done + LASTS
+        elif letter == "f":  # battery: faster
+            rate = min(100, pace * 8 // 5)
+            rate_end = done + LASTS
+        elif letter == "w" and not wait_for_button():  # switch: wait
+            return False
+    return True
+
+
+def light_off():
+    global lamp_end
+    if lamp_end:
+        cyberpi.led.on(0, 0, 0)
+        lamp_end = 0
+
+
+def wait_for_button():
+    # Returns False if button A is pressed
+    mbot2.drive_speed(0, 0)
+    show("Switch\nB = go on\nA = stop")
+    cyberpi.audio.play_tone(700, 0.2)
+    while not cyberpi.controller.is_press("b"):
+        if cyberpi.controller.is_press("a"):
+            return False
+        time.sleep(0.05)
     show("Driving\nA = stop")
     return True
 
@@ -209,6 +275,7 @@ def wait_until_clear():
 
 def drive_with_stops():
     left_over = 0  # small error in degrees, made good in the next turn
+    done = 0       # cm driven
     for lap in range(laps):
         for turn, cm in path:
             wanted = turn + left_over
@@ -219,23 +286,20 @@ def drive_with_stops():
                 time.sleep(0.2)
             if cm:
                 before = wheel_angles()
-                if not drive_straight(cm):
+                if not drive_straight(cm, done):
                     return
+                done = done + cm
                 time.sleep(0.2)
-                if wheels:
-                    after = wheel_angles()
-                    left = (after[0] - before[0]) * wheels[0]
-                    right = (after[1] - before[1]) * wheels[1]
-                    left_over = left_over - math.degrees((left - right) / wheels[2])
+                after = wheel_angles()
+                left = (after[0] - before[0]) * wheels[0]
+                right = (after[1] - before[1]) * wheels[1]
+                left_over = left_over - math.degrees((left - right) / wheels[2])
             if cyberpi.controller.is_press("a"):
                 return
 
 
-def drive_straight(cm):
-    # Returns False if button A is pressed
-    if not wheels:
-        mbot2.straight(cm, pace)
-        return True
+def drive_straight(cm, done):
+    # done = cm driven before this part. Returns False if button A is pressed.
     first_left, first_right = wheel_angles()
     count = 0
     while not cyberpi.controller.is_press("a"):
@@ -243,6 +307,8 @@ def drive_straight(cm):
         left = (new_left - first_left) * wheels[0]
         right = (new_right - first_right) * wheels[1]
         to_go = cm - (left + right) / 2
+        if not do_actions(done + cm - to_go):
+            return False
         if to_go < 0.3:
             mbot2.EM_stop("all")
             return True
@@ -252,7 +318,7 @@ def drive_straight(cm):
             # Something well behind the end of this part is not in the way
             if gap is not None and gap < to_go + 5 and not wait_until_clear():
                 return False
-        speed = max(10, min(pace, to_go * 5))  # slower near the end
+        speed = max(10, min(rate, to_go * 5))  # slower near the end
         fix = limit((left - right) * 5, 5)     # keeps it straight
         mbot2.drive_speed(int(speed - fix + 0.5), -int(speed + fix + 0.5))
         time.sleep(0.01)
@@ -346,8 +412,7 @@ def drive_smooth():
     left_cm, right_cm, width = wheels
     n = len(points) - 1
     end = n * laps
-    look = max(look_cm, pace / 7)
-    ahead = max(2, int(look / step + 0.5))
+    lap_cm = sum([cm for turn, cm in path])
     corners = [c + n * lap for lap in range(laps) for c in corners] + [end]
     x = y = heading = 0.0
     at = 0          # how far along the points the robot is
@@ -367,6 +432,8 @@ def drive_smooth():
         heading = heading + turned
 
         # 2. Which point am I nearest to? Never look past the next corner.
+        look = max(look_cm, rate / 7)
+        ahead = max(2, int(look / step + 0.5))
         stop = corners[corner]
         best = None
         for i in range(at, min(at + 2 * ahead, stop) + 1):
@@ -377,6 +444,8 @@ def drive_smooth():
                 at = i
         if best > 15 ** 2:
             return "Lost the path"
+        if not do_actions(at * lap_cm / n):
+            return "Stopped"
 
         # 3. Aim a little ahead, but go right up to a corner or the end.
         p = points[(stop - 1) % n]
@@ -401,9 +470,9 @@ def drive_smooth():
         angle = math.atan2(side, forward)
 
         # 4. Set the two wheel speeds, slower just before a corner or the end.
-        speed = pace
+        speed = rate
         if at + ahead >= stop:
-            speed = max(10, min(pace, pace * left_to_go / look))
+            speed = max(10, min(rate, rate * left_to_go / look))
         if abs(angle) > 0.7:  # more than 40 degrees off: turn on the spot
             left = limit(angle * SPEED * 0.6, SPEED * 0.6)
             right = -left
@@ -419,9 +488,9 @@ def drive_smooth():
             left = speed * (1 + bend)
             right = speed * (1 - bend)
             fastest = max(abs(left), abs(right))
-            if fastest > pace * 1.4:
-                left = left * pace * 1.4 / fastest
-                right = right * pace * 1.4 / fastest
+            if fastest > rate * 1.4:
+                left = left * rate * 1.4 / fastest
+                right = right * rate * 1.4 / fastest
         mbot2.drive_speed(int(left + 0.5), -int(right + 0.5))
         time.sleep(0.01)
     else:
@@ -438,7 +507,10 @@ def drive_smooth():
 
 
 def drive_path():
-    if (wheels or check_wheels()) and smooth:
+    if not wheels and not check_wheels():
+        return "Wheel check\nfailed"
+    start_actions()
+    if smooth:
         return drive_smooth()
     drive_with_stops()
     return None
@@ -461,6 +533,7 @@ def run_path(wait=2):
     time.sleep(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
+    light_off()
     if problem:
         show(problem)
         time.sleep(2)
@@ -468,7 +541,7 @@ def run_path(wait=2):
 
 def answer(client, may_start):
     # Returns True if the robot should start by itself
-    global path, laps, smooth, pace, look_cm, watch
+    global path, laps, smooth, pace, look_cm, watch, actions
     start = False
     client.settimeout(2)
     request = b""
@@ -480,7 +553,7 @@ def answer(client, may_start):
     link = request.split(b" ")[1].decode()
     if link.startswith("/path?"):
         try:
-            path, laps, smooth, pace, look_cm, watch = read_path(link)
+            path, laps, smooth, pace, look_cm, watch, actions = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
             code = start_code(link)
@@ -639,11 +712,19 @@ function sheetSize() {
 }
 // Drawing on the page
 const sheet = Sheet($('draw'), R.PPM, onlyPicked => { drawButtons(); if (!onlyPicked) { try { localStorage.setItem('drawing-path-sheet', sheet.save()); } catch {} read(); } });
+const HINTS = {
+  arrow: 'Start arrow: the robot starts here and drives this way.',
+  bulb: 'Bulb: the light goes on for 30 cm of driving. Put it next to the line.',
+  resistor: 'Resistor: the robot drives at half speed for 30 cm. Put it next to the line.',
+  battery: 'Battery: the robot drives faster for 30 cm. Put it next to the line.',
+  switch: 'Switch: the robot stops and waits until you press B. Put it next to the line.'
+};
 function drawButtons() {
   $('pen').setAttribute('aria-pressed', sheet.tool === 'pen'); $('move').setAttribute('aria-pressed', sheet.tool === 'move');
   $('undo').disabled = !sheet.canUndo; $('remove').disabled = !sheet.picked; $('clear').disabled = sheet.empty;
   $('drawHint').textContent = sheet.empty ? 'Draw a line with your finger or mouse, or add a shape.'
     : sheet.tool === 'pen' ? 'Keep drawing. Lines that touch become one path.'
+    : HINTS[sheet.picked] ? HINTS[sheet.picked]
     : sheet.picked ? 'Drag to move. Use the two blue circles to resize and turn.' : 'Tap a line or shape to move, resize or turn it.';
 }
 function setMode(mode) {
@@ -659,13 +740,37 @@ $('useDraw').onclick = () => setMode('draw');
 $('pen').onclick = () => { sheet.setTool('pen'); drawButtons(); };
 $('move').onclick = () => { sheet.setTool('move'); drawButtons(); };
 $('undo').onclick = sheet.undo; $('remove').onclick = sheet.remove; $('clear').onclick = sheet.clear;
-for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => sheet.add(b.dataset.add, b.dataset.add === 'arrow' ? arrowSpot() : {});
+for (const b of document.querySelectorAll('[data-add]')) {
+  const kind = b.dataset.add; b.innerHTML = Sheet.icon(kind); b.setAttribute('aria-label', b.title);
+  b.onclick = () => sheet.add(kind, kind === 'arrow' ? arrowSpot() : Sheet.LETTERS[kind] ? symbolSpot() : {});
+}
+// A place next to the path, a part (0 to 1) of the way along it, on the side with the most room
+function besidePath(part, away) {
+  const k = 10 / num('scale', 1, 20, 3), l = S.moves.track.map(p => [p[0] * k, p[1] * k]), [w, h] = $('paper').value.split(',').map(Number);
+  let left = R.length(l) * part, i = 1;
+  while (i < l.length - 1 && R.dist(l[i - 1], l[i]) < left) { left -= R.dist(l[i - 1], l[i]); i++; }
+  const a = Math.atan2(l[i][1] - l[i - 1][1], l[i][0] - l[i - 1][0]), x = l[i - 1][0] + Math.cos(a) * left, y = l[i - 1][1] + Math.sin(a) * left;
+  const spots = [away, -away].map(d => ({ x: x - Math.sin(a) * d, y: y + Math.cos(a) * d, a }));
+  const room = s => Math.min(s.x, s.y, w - s.x, h - s.y, 18) * 2 + Math.min(20, ...l.map(p => R.dist(p, [s.x, s.y])));
+  return room(spots[0]) >= room(spots[1]) ? spots[0] : spots[1];
+}
 // A new arrow goes next to the present start, pointing the way the robot would drive
-function arrowSpot() {
-  if (!S.moves) return {};
-  const k = 10 / num('scale', 1, 20, 3), [x, y] = S.moves.track[0], a = S.moves.heading * Math.PI / 180;
-  const spot = d => ({ x: x * k - Math.sin(a) * d, y: y * k + Math.cos(a) * d, a }), one = spot(16), [w, h] = $('paper').value.split(',').map(Number);
-  return one.x > 12 && one.y > 12 && one.x < w - 12 && one.y < h - 12 ? one : spot(-16);
+const arrowSpot = () => S.moves ? besidePath(0, 16) : {};
+const symbolSpot = () => S.moves ? { ...besidePath([.25, .5, .75, .12, .37, .62, .87][sheet.symbols.length % 7], 20), a: 0 } : {};
+// Where along the path each symbol works: cm on the floor from the start, and its letter for the robot
+function findActions() {
+  if (S.mode !== 'draw' || !S.moves) return [];
+  const k = num('scale', 1, 20, 3) / 10, l = S.moves.track;
+  return sheet.symbols.map(s => {
+    const p = [s.x * k, s.y * k]; let best = null, run = 0;
+    for (let i = 1; i < l.length; i++) {
+      const [a, b] = [l[i - 1], l[i]], d = R.dist(a, b), t = d ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
+      const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = R.dist(p, q);
+      if (!best || far < best.far) best = { far, cm: Math.round((run + d * t) * 10) / 10, at: q, kind: s.kind, letter: Sheet.LETTERS[s.kind] };
+      run += d;
+    }
+    return best;
+  }).sort((a, b) => a.cm - b.cm);
 }
 // Start next to the arrow and drive the way it points
 function followArrow() {
@@ -749,7 +854,7 @@ function plan() {
 }
 function link() {
   const auto = $('begin').value === '1';
-  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), $('obstacle').value === '1', auto ? Date.now() : 0) : null;
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), $('obstacle').value === '1', findActions(), auto ? Date.now() : 0) : null;
   $('send').textContent = auto ? 'Send and start' : 'Send to robot';
   // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');
@@ -765,6 +870,11 @@ function drawPath(robot) {
   poly(m.track, s, INK, 3.5);
   qx.fillStyle = INK;
   if ($('style').value === 'stops') for (const p of m.track) { qx.beginPath(); qx.arc(p[0] * s, p[1] * s, 4 * u, 0, 7); qx.fill(); }
+  for (const a of findActions()) { // where each symbol starts to work
+    qx.save(); qx.translate(a.at[0] * s, a.at[1] * s); qx.scale(u, u);
+    qx.beginPath(); qx.arc(0, 0, 14, 0, 7); qx.fillStyle = '#fff'; qx.fill(); qx.strokeStyle = INK; qx.lineWidth = 2; qx.stroke();
+    Sheet.symbol(qx, a.kind, .72, INK); qx.restore();
+  }
   const [x, y, h] = robot || [...m.track[0], m.heading];
   qx.save(); qx.translate(x * s, y * s); qx.rotate(h * Math.PI / 180); qx.scale(u, u);
   qx.beginPath(); [[24, 0], [-12, -14], [-5, 0], [-12, 14]].forEach((p, i) => qx[i ? 'lineTo' : 'moveTo'](...p)); qx.closePath();

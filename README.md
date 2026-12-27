@@ -36,6 +36,13 @@ To skip pressing B, set Start to As soon as it arrives. Put the robot at the sta
 
 No paper? Choose Draw here to draw on the page instead of using a photo, and add shapes and a start arrow. The arrow sets where the robot starts and which way it drives.
 
+In Draw here you can also put symbols next to the line. They need the latest `robot.py` on the robot:
+
+- Bulb: the light goes on for 30 cm of driving.
+- Resistor: the robot drives at half speed for 30 cm.
+- Battery: the robot drives faster for 30 cm.
+- Switch: the robot stops and waits until you press B.
+
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
 
 With Obstacles set to Stop and wait, the robot stops when something is close in front of it and goes on when the way is clear. It only sees what is straight ahead.

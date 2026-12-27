@@ -1,4 +1,4 @@
-// The drawing sheet: draw with a finger, pen or mouse, and add ready-made shapes and a start arrow.
+// The drawing sheet: draw with a finger, pen or mouse, and add ready-made shapes, a start arrow and symbols.
 // Every item is a list of points in millimetres around its own middle, plus place, size and angle.
 (function (root) {
 'use strict';
@@ -11,13 +11,36 @@ const rounded = (w, h, r) => { // rounded rectangle, w and h from the middle
   });
   return [...out, out[0]];
 };
+// Circuit symbols, drawn next to the line. Each one is a few lines in mm; the frame is what you can grab.
+const FRAME = [[-15, -10], [15, -10], [15, 10], [-15, 10], [-15, -10]];
+const dot = (x, y) => around(a => [x + 1.3 * Math.cos(a), y + 1.3 * Math.sin(a)]);
+const SYMBOLS = {
+  bulb: [[[-15, 0], [-9, 0]], [[9, 0], [15, 0]], around(a => [9 * Math.cos(a), 9 * Math.sin(a)]), [[-6.4, -6.4], [6.4, 6.4]], [[-6.4, 6.4], [6.4, -6.4]]],
+  resistor: [[[-15, 0], [-10, 0], [-8, -6], [-5, 6], [-2, -6], [2, 6], [5, -6], [8, 6], [10, 0], [15, 0]]],
+  battery: [[[-15, 0], [-3, 0]], [[-3, -9], [-3, 9]], [[3, -4.5], [3, 4.5]], [[3, 0], [15, 0]]],
+  switch: [[[-15, 0], [-8, 0]], dot(-8, 0), [[-8, 0], [7, -8]], dot(8, 0), [[8, 0], [15, 0]]]
+};
+const LETTERS = { bulb: 'b', resistor: 'r', battery: 'f', switch: 'w' }; // as robot.py knows them
 const SHAPES = {
   circle: () => around(a => [72 * Math.cos(a), 72 * Math.sin(a)]),
   oval: () => around(a => [100 * Math.cos(a), 55 * Math.sin(a)]),
   square: () => rounded(68, 68, 16),
   eight: () => around(a => [95 * Math.sin(a), 50 * Math.sin(2 * a)]),
+  bulb: () => FRAME, resistor: () => FRAME, battery: () => FRAME, switch: () => FRAME,
   arrow: () => [[18, 0], [4, -10], [4, -4], [-18, -4], [-18, 4], [4, 4], [4, 10], [18, 0]]
 };
+
+// A small picture of a shape or symbol for its button
+function icon(kind) {
+  const parts = SYMBOLS[kind] || [SHAPES[kind]()], all = parts.flat(), m = Math.max(...all.map(p => Math.max(Math.abs(p[0]) / 20, Math.abs(p[1]) / 14)));
+  const path = parts.map(l => 'M' + l.map(p => p.map(v => (v / m).toFixed(1)).join(' ')).join('L')).join('');
+  return `<svg viewBox="-22 -16 44 32" aria-hidden="true"><path d="${path}" fill="${kind === 'arrow' ? RED : 'none'}" stroke="${kind === 'arrow' ? 'none' : 'currentColor'}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+// Draws a symbol around 0, 0
+function symbol(c, kind, size, color) {
+  c.beginPath(); for (const l of SYMBOLS[kind]) l.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0] * size, p[1] * size));
+  c.strokeStyle = color; c.lineWidth = 2 * size; c.lineJoin = c.lineCap = 'round'; c.stroke();
+}
 
 // canvas: where to draw. scale: pixels per mm. changed(): called after each finished change.
 function Sheet(canvas, scale, changed) {
@@ -47,13 +70,14 @@ function Sheet(canvas, scale, changed) {
   function trail(c, pts) { c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0] * scale, p[1] * scale)); }
   function lines(c, color) {
     c.lineWidth = PEN * scale; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = color;
-    for (const it of items) if (it.kind !== 'arrow') { trail(c, it.pts.map(p => place(it, p))); c.stroke(); }
+    for (const it of items) if (it.kind !== 'arrow' && !SYMBOLS[it.kind]) { trail(c, it.pts.map(p => place(it, p))); c.stroke(); }
     if (live) { trail(c, live.length > 1 ? live : [live[0], live[0]]); c.stroke(); }
   }
   function paint() {
     cx.fillStyle = '#fff'; cx.fillRect(0, 0, canvas.width, canvas.height);
     lines(cx, '#20263c');
     for (const it of items) if (it.kind === 'arrow') { trail(cx, it.pts.map(p => place(it, p))); cx.fillStyle = RED; cx.fill(); }
+      else if (SYMBOLS[it.kind]) { cx.save(); cx.translate(it.x * scale, it.y * scale); cx.rotate(it.a); symbol(cx, it.kind, it.sx * scale, BLUE); cx.restore(); }
     const it = items[picked];
     if (!it) return;
     const u = fit(1) * scale, h = handles(it), [w, k] = h.size, one = { ...it, sx: 1, sy: 1 };
@@ -101,7 +125,7 @@ function Sheet(canvas, scale, changed) {
     } else {
       const a = inside(was, grab.p), b = inside(was, p), full = half(was), most = Math.max(W, H);
       let k = [0, 1].map(j => keep(Math.abs(b[j]) / Math.max(8, Math.abs(a[j])), 10 / full[j], most / full[j]));
-      if (it.kind === 'circle' || it.kind === 'arrow') k = k.map(() => keep(dist(p, [was.x, was.y]) / dist(grab.p, [was.x, was.y]), 10 / Math.max(...full), most / Math.max(...full)));
+      if (it.kind === 'circle' || it.kind === 'arrow' || SYMBOLS[it.kind]) k = k.map(() => keep(dist(p, [was.x, was.y]) / dist(grab.p, [was.x, was.y]), 10 / Math.max(...full), most / Math.max(...full)));
       it.sx = was.sx * k[0]; it.sy = was.sy * k[1];
     }
     paint();
@@ -123,7 +147,8 @@ function Sheet(canvas, scale, changed) {
 
   const api = {
     get tool() { return tool; },
-    get picked() { return picked >= 0; },
+    get picked() { return picked >= 0 ? items[picked].kind : ''; },
+    get symbols() { return items.filter(i => SYMBOLS[i.kind]).map(i => ({ kind: i.kind, x: i.x, y: i.y })); },
     get empty() { return !items.length; },
     get canUndo() { return old.length > 0; },
     get arrow() { const a = items.find(i => i.kind === 'arrow'); return a ? { x: a.x, y: a.y, a: a.a } : null; },
@@ -132,7 +157,7 @@ function Sheet(canvas, scale, changed) {
     add(kind, spot = {}) {
       const i = kind === 'arrow' ? items.findIndex(q => q.kind === 'arrow') : -1; // only one start arrow
       if (i >= 0) { picked = i; } else {
-        const k = kind === 'arrow' ? 1 : Math.min(1, W / 260, H / 150);
+        const k = kind === 'arrow' || SYMBOLS[kind] ? 1 : Math.min(1, W / 260, H / 150);
         remember(); items.push({ kind, x: W / 2, y: H / 2, sx: k, sy: k, a: 0, pts: SHAPES[kind](), ...spot }); picked = items.length - 1;
       }
       tool = 'move'; canvas.style.cursor = 'move'; done();
@@ -155,5 +180,5 @@ function Sheet(canvas, scale, changed) {
   };
   return api;
 }
-root.Sheet = Sheet;
+root.Sheet = Object.assign(Sheet, { icon, symbol, LETTERS });
 })(window);

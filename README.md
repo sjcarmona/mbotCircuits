@@ -44,7 +44,7 @@ To skip pressing B, set Start to As soon as it arrives. Put the robot at the sta
 
 No paper? Choose Draw here to draw on the page instead of using a photo, and add shapes and a start arrow. The arrow sets where the robot starts and which way it drives.
 
-In Draw here you can also put symbols next to the line. They need the latest `robot.py` on the robot:
+You can also use symbols. On paper, draw them in the line or next to it. In Draw here, put them next to the line. They need the latest `robot.py` on the robot:
 
 - Bulb: the light goes on for 30 cm of driving.
 - Resistor: the robot drives at half speed for 30 cm.
@@ -62,7 +62,7 @@ The photo is processed in the browser and is not uploaded.
 ## How it finds the path
 
 1. **Find the sheet.** The page looks for the paper in the photo and flattens it, as if seen from straight above. Drag the corners if it gets them wrong.
-2. **Find the ink.** Anything clearly darker than the paper around it counts as ink, so shadows matter less.
+2. **Find the ink.** Anything clearly darker than the paper around it counts as ink, so shadows matter less. Symbols and the start arrow are recognized by comparing them with examples, then taken out, and the line is closed where they were.
 3. **Keep one drawing.** Only the largest connected drawing is used. Anything that doesn't touch it is ignored.
 4. **Thin the line.** The line is reduced to its middle and cut into pieces wherever lines meet or cross. Loose ends shorter than 12 mm are dropped.
 5. **Choose one route.** Starting from each piece, in both directions, the page walks along the line. Where lines meet, it takes the straightest way on, and it uses each piece only once. The longest of these routes wins, but a closed circuit counts 1.6 times its length, so circuits are preferred. If the two ends of an open route are less than 20 mm apart, they are usually joined.
@@ -78,6 +78,6 @@ This project follows **one continuous line**. It is not a general drawing-to-rob
 
 - Side branches and separate drawings are left out. The robot can't lift off and continue somewhere else.
 - Crossings work when the line goes straight on, as in a figure eight. At other junctions it may choose a different way than you meant.
-- Symbols and the start arrow work only in Draw here. In a photo they are not recognized.
+- In a photo it knows only the start arrow and the four symbols above, and it can get them wrong. Correct them in the list under the path.
 
 Check the blue path on the page before you send it.

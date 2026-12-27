@@ -42,6 +42,8 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 
 To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
 
+On an open line, the robot stops at the end. Set End of the line to Turn and drive back to make it return to the start. If your drawing has no symbols, set Symbols in photos to Ignore, so that nothing is mistaken for one.
+
 No paper? Choose Draw here to draw on the page instead of using a photo, and add shapes and a start arrow. The arrow sets where the robot starts and which way it drives.
 
 You can also use symbols. On paper, draw them in the line or next to it. In Draw here, put them next to the line. They need the latest `robot.py` on the robot:

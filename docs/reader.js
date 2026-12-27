@@ -547,7 +547,8 @@ function symbolsInLine(ink, w, h) {
 
 // Finds everything, and gives back the ink without the symbols, with the line closed where they were.
 // fixed: corrections by the user, [{x, y, kind}], where kind 'none' means: this is part of the line.
-function findSymbols(ink, w, h, fixed = []) {
+// plain: look only for the start arrow, and leave everything else as it is
+function findSymbols(ink, w, h, fixed = [], plain = false) {
   let left = ink.slice();
   const rest = () => { // all but the largest drawing, and how thick its pen was
     const m = close(left, w, h, 4), { label, list } = components(m, w, h, true), size = c => Math.hypot(c.x1 - c.x0, c.y1 - c.y0);
@@ -566,12 +567,13 @@ function findSymbols(ink, w, h, fixed = []) {
     return true;
   };
   for (const s of symbolsBeside(first.others, w, h, first.pen * .5)) {
+    if (plain && s.kind !== 'arrow') continue;
     // A symbol close to the line may be a part of the circuit, and any other shape even more so
     if (s.kind !== 'arrow' && !alone(s, s.kind ? 9 : 15)) continue;
     if (s.kind || Math.max(s.w, s.h) > 16) out.push(right(s));
     wipe(s);
   }
-  const pen = first.pen, inLine = symbolsInLine(left, w, h).map(right);
+  const pen = first.pen, inLine = plain ? [] : symbolsInLine(left, w, h).map(right);
   for (const s of inLine) if (s.kind !== 'none') wipe({ wipe: i => ((i % w) - s.x * PPM) ** 2 + (((i / w) | 0) - s.y * PPM) ** 2 < (s.r * PPM) ** 2 });
   // The tip of a switch or battery plate can stick out of the window: remove such crumbs
   const crumbs = components(left, w, h, true), tiny = new Set(crumbs.list.filter(c => Math.hypot(c.x1 - c.x0, c.y1 - c.y0) < 10 * PPM && inLine.some(s => s.kind !== 'none' && dist([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2], [s.x * PPM, s.y * PPM]) < (s.r + 8) * PPM)).map(c => c.id));
@@ -594,7 +596,7 @@ function findSymbols(ink, w, h, fixed = []) {
     for (const [x, y] of resample([best.a, best.b], false, 1)) for (let j = -pen / 2; j <= pen / 2; j++) for (let i = -pen / 2; i <= pen / 2; i++) if (i * i + j * j <= pen * pen / 4) left[Math.round(y + j) * w + Math.round(x + i)] = 1;
   }
   // What is left beside the line now: symbols close to it, and shapes that are not recognized
-  for (const s of symbolsBeside(rest().others, w, h, pen * .5)) if (s.kind || Math.max(s.w, s.h) > 16) {
+  if (!plain) for (const s of symbolsBeside(rest().others, w, h, pen * .5)) if (s.kind || Math.max(s.w, s.h) > 16) {
     if (inLine.some(o => o.kind !== 'none' && dist([o.x, o.y], [s.x, s.y]) < o.r + s.r)) continue; // a rest of that symbol
     out.push(right(s)); if (s.kind) wipe(s);
   }
@@ -628,7 +630,8 @@ const nearest = (line, p) => line.reduce((b, q, i) => dist(q, p) < dist(line[b],
 
 // scale 3 means 1 cm on paper is 3 cm on the floor. tol: allowed error on the floor in cm.
 // Returned positions are floor centimetres, x to the right and y down, as on the paper.
-function makeMoves(line, { closed, start = 0, reverse = false, scale = 3, tol = 1 }) {
+// back: at the end of an open line, turn around and drive back to the start
+function makeMoves(line, { closed, start = 0, reverse = false, scale = 3, tol = 1, back = false }) {
   let l;
   if (closed) l = [...line.slice(start), ...line.slice(0, start), line[start]];
   else l = start > line.length / 2 ? line.slice().reverse() : line.slice();
@@ -636,6 +639,7 @@ function makeMoves(line, { closed, start = 0, reverse = false, scale = 3, tol = 
   l = l.map(p => [p[0] * scale / 10, p[1] * scale / 10]);
   let way = simplify(l, tol);
   way = way.filter((p, i) => !i || i === way.length - 1 || (dist(p, way[i - 1]) >= 2 && dist(p, way[way.length - 1]) >= 2));
+  if (back) way = [...way, ...way.slice(0, -1).reverse()];
   const deg = 180 / Math.PI, norm = a => ((a % 360) + 540) % 360 - 180;
   const h0 = Math.atan2(way[1][1] - way[0][1], way[1][0] - way[0][0]) * deg;
   let [x, y] = way[0], h = h0;
@@ -649,7 +653,7 @@ function makeMoves(line, { closed, start = 0, reverse = false, scale = 3, tol = 
     x += c * cm; y += s * cm;
     moves.push([turn, cm]); track.push([x, y]);
   }
-  const last = closed ? Math.round(norm(h0 - h)) : 0; // face the starting direction again
+  const last = closed || back ? Math.round(norm(h0 - h)) : 0; // face the starting direction again
   const xs = l.map(p => p[0]), ys = l.map(p => p[1]);
   return {
     moves, last, track, heading: h0, target: l,

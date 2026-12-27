@@ -68,8 +68,10 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
 <label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="0">Ignore</option></select><small>The robot only sees what is straight ahead. Choose Ignore if it stops for walls. Needs the latest robot program</small></label>
 <label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
-<label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits</small></label>
+<label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits, or there and back</small></label>
 <label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1" selected>As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
+<label for="end">End of the line<select id="end"><option value="0">Stop and wait</option><option value="1">Turn and drive back</option></select><small>For open paths. The way back ends at the start</small></label>
+<label for="symbols">Symbols in photos<select id="symbols"><option value="1">Recognize</option><option value="0">Ignore</option></select><small>Choose Ignore if your drawing has none. The start arrow still works</small></label>
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
 <label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 </div>
@@ -90,7 +92,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div></details>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=12"></script>
+<script src="reader.js?v=13"></script>
 <script src="draw.js?v=3"></script>
 <script>
 {
@@ -100,7 +102,7 @@ const pc = $('photo'), px = pc.getContext('2d'), qc = $('path'), qx = qc.getCont
 const INK = '#1746d1', GO = '#e0301e';
 
 // Remember the settings in this browser
-const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'begin', 'obstacle', 'tol', 'ink', 'addr'];
+const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'begin', 'obstacle', 'end', 'symbols', 'tol', 'ink', 'addr'];
 try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); if (!o.v) delete o.begin; /* saved before automatic start became the default */ for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
 const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify({ v: 2, ...Object.fromEntries(saved.map(k => [k, $(k).value])) })); } catch {} };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
@@ -149,7 +151,7 @@ function drawButtons() {
 }
 function setMode(mode) {
   S.mode = mode; const d = mode === 'draw';
-  $('photoBox').hidden = d; $('drawBox').hidden = !d; $('ink').disabled = d;
+  $('photoBox').hidden = d; $('drawBox').hidden = !d; $('ink').disabled = $('symbols').disabled = d;
   $('usePhoto').setAttribute('aria-pressed', !d); $('useDraw').setAttribute('aria-pressed', d);
   try { localStorage.setItem('drawing-path-mode', mode); } catch {}
   if (d) drawButtons(); else drawPhoto();
@@ -181,16 +183,19 @@ const symbolSpot = () => S.moves ? { ...besidePath([.25, .5, .75, .12, .37, .62,
 function findActions() {
   if (!S.moves) return [];
   const k = num('scale', 1, 20, 3) / 10, l = S.moves.track;
-  return symbolsNow().map(s => {
+  const list = symbolsNow().map(s => {
     const p = [s.x * k, s.y * k]; let best = null, run = 0;
-    for (let i = 1; i < l.length; i++) {
+    for (let i = 1; i < (goesBack() ? (l.length + 1) / 2 : l.length); i++) {
       const [a, b] = [l[i - 1], l[i]], d = R.dist(a, b), t = d ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
       const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = R.dist(p, q);
       if (!best || far < best.far) best = { far, cm: Math.round((run + d * t) * 10) / 10, at: q, kind: s.kind, letter: Sheet.LETTERS[s.kind] };
       run += d;
     }
     return best;
-  }).sort((a, b) => a.cm - b.cm);
+  });
+  // On the way back it passes them all again, except one right at the turning point
+  if (goesBack()) for (const a of [...list]) { const cm = Math.round((S.moves.lengthCm - a.cm) * 10) / 10; if (Math.abs(cm - a.cm) > 5) list.push({ ...a, cm }); }
+  return list.sort((a, b) => a.cm - b.cm);
 }
 // Start next to the arrow and drive the way it points
 function followArrow() {
@@ -245,7 +250,7 @@ function trace(focus) {
   // Reading a photo takes a moment, so first let the page show that
   stop(); $('facts').textContent = 'Reading the drawing…'; $('note').textContent = '';
   job = setTimeout(() => {
-    const { width: w, height: h } = S.flat, q = R.findSymbols(R.findInk(S.flat, num('ink', 8, 50, 22) / 100), w, h, S.fixed);
+    const { width: w, height: h } = S.flat, q = R.findSymbols(R.findInk(S.flat, num('ink', 8, 50, 22) / 100), w, h, S.fixed, $('symbols').value === '0');
     S.symbols = q.symbols; S.traced = R.traceLine(q.ink, w, h);
     traced();
     if (focus >= 0) $('seen').querySelectorAll('select')[focus]?.focus();
@@ -255,6 +260,8 @@ function traced() {
   S.start = S.traced.ok && S.traced.closed ? R.easyStart(S.traced.line) : 0;
   showSymbols(); followArrow(); plan();
 }
+// Does the robot turn around at the end of the line?
+const goesBack = () => !!S.traced && S.traced.ok && !S.traced.closed && $('end').value === '1';
 function plan() {
   if (!S.traced) return;
   stop(); save();
@@ -269,11 +276,12 @@ function plan() {
     return drawPath();
   }
   const smooth = $('style').value === 'smooth'; $('smoothness').disabled = !smooth;
-  const o = { closed: t.closed, start: S.start, reverse: S.reverse, scale };
+  $('end').disabled = t.closed; $('laps').disabled = !t.closed && !goesBack();
+  const o = { closed: t.closed, start: S.start, reverse: S.reverse, scale, back: goesBack() };
   const stops = R.makeMoves(t.line, { ...o, tol });
   // Smooth driving gets a finer path, because extra points do not make the robot stop
   const m = S.moves = smooth ? R.makeMoves(t.line, { ...o, tol: Math.max(.15 * scale, tol / 3) }) : stops;
-  $('facts').textContent = `${t.closed ? 'Closed circuit' : 'Open path'}: ${(m.lengthCm / 100).toFixed(1)} m${smooth ? '' : ` in ${m.moves.length} moves`}. The line covers ${Math.ceil(m.widthCm)} × ${Math.ceil(m.heightCm)} cm of floor.`;
+  $('facts').textContent = `${t.closed ? 'Closed circuit' : goesBack() ? 'There and back' : 'Open path'}: ${(m.lengthCm / 100).toFixed(1)} m${smooth ? '' : ` in ${m.moves.length} moves`}. The line covers ${Math.ceil(m.widthCm)} × ${Math.ceil(m.heightCm)} cm of floor.`;
   const notes = [];
   if (t.gap > 3) notes.push(`The ends were ${Math.round(t.gap)} mm apart, so I joined them.`);
   if (t.skipped.length) notes.push('The red parts are left out, because the robot can only follow one line.');
@@ -281,12 +289,12 @@ function plan() {
   if (!smooth && m.moves.length > 60) notes.push('That is a lot of moves, and small errors add up. Try less path detail.');
   if (Math.max(m.widthCm, m.heightCm) < 40) notes.push('This is small for the robot. Try a larger scale.');
   $('note').textContent = notes.join(' ');
-  $('code').value = R.makeProgram(stops, { scale, laps: Math.round(num('laps', 1, 10, 1)), closed: t.closed, speed: num('speed', 10, 100, 30) });
+  $('code').value = R.makeProgram(stops, { scale, laps: Math.round(num('laps', 1, 10, 1)), closed: t.closed || goesBack(), speed: num('speed', 10, 100, 30) });
   link(); drawPath();
 }
 function link() {
   const auto = $('begin').value === '1';
-  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed, $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), $('obstacle').value === '1', findActions(), auto ? Date.now() : 0) : null;
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed || goesBack(), $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), $('obstacle').value === '1', findActions(), auto ? Date.now() : 0) : null;
   $('send').textContent = auto ? 'Send and start' : 'Send to robot';
   // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');
@@ -362,8 +370,8 @@ $('rev').onclick = () => { if (S.traced.closed) S.reverse = !S.reverse; else S.s
 $('auto').onclick = findCorners;
 $('flip').onclick = () => { S.flip = !S.flip; read(); };
 $('paper').onchange = read;
-$('ink').onchange = () => trace();
-$('style').onchange = $('speed').onchange = $('smoothness').onchange = $('obstacle').onchange = $('begin').onchange = plan;
+$('ink').onchange = () => trace(); $('symbols').onchange = () => { S.fixed = []; trace(); };
+$('style').onchange = $('speed').onchange = $('smoothness').onchange = $('obstacle').onchange = $('begin').onchange = $('end').onchange = plan;
 $('send').addEventListener('click', link);
 for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
 async function copy(button, text) {

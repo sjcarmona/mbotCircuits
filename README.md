@@ -24,6 +24,10 @@ The first upload needs `make_upload.py`. The robot then remembers the Wi-Fi, so 
 
 Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the repository.
 
+## Security
+
+The robot listens on HTTP port 80 on the local network. There is no authentication in the request-handling code, so anyone on the same network can send it a path and make it drive. Only use the robot on a trusted, isolated network.
+
 ## Drive a drawing
 
 1. Draw one line on a sheet of paper with a thick, dark pen.

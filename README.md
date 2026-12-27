@@ -1,4 +1,4 @@
-# mbotCircuits Kids: Drawing to Robot Path for Makeblock mBot2** 
+# mbotCircuits Kids: Drawing to Robot Path for Makeblock mBot2 
 
 A software contribution integrating paper detection, image-based path extraction, geometric reconstruction and encoder-based trajectory tracking for the Makeblock mBot2 platform.
 

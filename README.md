@@ -1,4 +1,8 @@
-# mbotCircuits
+# Drawing to Robot Path
+
+**A browser-based computer vision and trajectory-control system for educational robotics**
+
+A software contribution integrating paper detection, image-based path extraction, geometric reconstruction and encoder-based trajectory tracking for the Makeblock mBot2 platform.
 
 Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives it on the floor.
 

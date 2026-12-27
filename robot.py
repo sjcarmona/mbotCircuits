@@ -7,6 +7,7 @@ WIFI_PASSWORD = "your password"
 SPEED = 30      # wheel speed in RPM for turns and the wheel check
 NOSE = 9        # cm from the wheels to the distance sensor
 CHANGE = 1.5    # a battery makes it this many times faster, a resistor this many times slower
+MOST = 100      # the most symbols it accepts in one path
 LOUD = 70       # a noise at least this loud (0 to 100) works like button B at a switch
 LOOK = 5        # smooth driving aims this many cm ahead (more when fast)
 
@@ -44,6 +45,7 @@ def read_path(link):
     # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness,
     # o = 1 to stop for obstacles, a = symbols: cm along the path, and b, r, f or w (see do_actions)
     # It may also end in &go=1&n=123 to start by itself (see start_code)
+    # Raises an error if anything is missing, unknown or out of range, so that a broken link never drives the robot
     parts = {}
     for item in link.split("?")[1].split("&"):
         name, value = item.split("=")
@@ -51,17 +53,35 @@ def read_path(link):
     moves = []
     for move in parts["m"].split(";"):
         turn, cm = move.split(",")
-        turn = int(turn)
-        cm = float(cm)
-        if abs(turn) > 360 or cm < 0 or cm > 1000:
-            raise ValueError("move")
-        moves.append((turn, cm))
+        moves.append((whole(turn, -360, 360), number(cm, 0, 1000)))
+    total = sum([cm for turn, cm in moves])
+    if total < 1:
+        raise ValueError("no distance")
     symbols = []
-    for symbol in parts.get("a", "").split(";"):
-        if symbol:
+    if "a" in parts:
+        for symbol in parts["a"].split(";"):
             cm, letter = symbol.split(",")
-            symbols.append((float(cm), letter))
-    return moves, max(1, min(10, int(parts["l"]))), parts.get("s") == "1", max(10, min(100, int(parts.get("v", SPEED)))), max(3, min(20, int(parts.get("k", LOOK)))), parts.get("o") == "1", symbols
+            if letter not in ("b", "r", "f", "w"):
+                raise ValueError("symbol")
+            symbols.append((number(cm, 0, total + 1), letter))  # 1 cm more, because the page rounds
+    if len(symbols) > MOST:
+        raise ValueError("too many symbols")
+    return (moves, whole(parts["l"], 1, 10), whole(parts.get("s", "0"), 0, 1) == 1, whole(parts.get("v", SPEED), 10, 100),
+            whole(parts.get("k", LOOK), 3, 20), whole(parts.get("o", "0"), 0, 1) == 1, symbols)
+
+
+def number(text, low, high):
+    value = float(text)
+    if not low <= value <= high:  # this also refuses "nan", which is not a number but passes float()
+        raise ValueError("out of range")
+    return value
+
+
+def whole(text, low, high):
+    value = int(text)
+    if not low <= value <= high:
+        raise ValueError("out of range")
+    return value
 
 
 def start_code(link):
@@ -476,7 +496,10 @@ def answer(client, may_start):
         if not data:
             return False
         request = request + data
-    link = request.split(b" ")[1].decode()
+    if b"\r\n" in request:
+        link = request.split(b" ")[1].decode()
+    else:
+        link = "/path?"  # too long to read completely, so it is refused below
     if link.startswith("/path?"):
         try:
             path, laps, smooth, pace, look_cm, watch, actions = read_path(link)
@@ -491,7 +514,7 @@ def answer(client, may_start):
             cyberpi.audio.play_tone(900, 0.2)
             ready()
         except (ValueError, KeyError, IndexError):
-            text = "Sorry, I could not read that path."
+            text = "Sorry, I could not read that path.</h1><p>Nothing has changed on the robot. Send it again from the drawing page."
     else:
         text = "mBot2 is ready.</h1><p>Send a path from the drawing page."
     page = "<!DOCTYPE html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:20px'><h1>" + text

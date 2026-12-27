@@ -24,11 +24,12 @@ header .pick{background:#1b1d24;color:#fff;border-color:#1b1d24;display:inline-f
 .pick input{position:absolute;opacity:0;width:1px;height:1px}
 :is(button,select,input,textarea):focus-visible,.pick:focus-within{outline:3px solid var(--blue);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
-.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 20px;padding:20px 0;margin:20px 0;border-block:1px solid var(--line)}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 20px;padding:8px 0 14px}.settings{padding:14px 0 10px;margin:20px 0;border-block:1px solid var(--line)}.settings details{margin-top:0}
 @media(min-width:900px){.set{grid-template-columns:repeat(4,1fr)}}
 .set label{display:grid;gap:4px;align-content:start;font-weight:700}.set small{font-size:14px;font-weight:400;color:var(--soft)}
 .set select,.set input{width:100%}.scale input{flex:1}input[type=range]{min-height:44px;accent-color:var(--blue)}
 a{color:var(--blue)}.scale{white-space:nowrap;display:flex;align-items:center;gap:8px}
+#live{min-height:1.5em;font-weight:700;margin:0}
 #facts{font-size:18px;font-weight:700;margin:12px 0 4px}
 .note{background:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0}.note:empty{display:none}
 #addr{flex:1 1 170px;font:700 18px "Nunito Sans",system-ui,sans-serif;min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
@@ -59,22 +60,27 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <section><h2>Robot path</h2><p class="soft">The robot follows one continuous line, not a whole sketch. Tap the line where it should start.</p>
 <canvas id="path" aria-label="Flattened drawing with the robot path on top"></canvas>
 <p id="facts" aria-live="polite"></p><details id="seenBox" hidden><summary id="seenSum"></summary><div id="seen" role="group" aria-label="Symbols found in the photo"></div></details><div class="note" id="note" role="status"></div>
-<div class="row"><button id="drive" class="main">Test drive on screen</button><button id="rev">Reverse direction</button></div></section>
+<div class="row"><button id="drive" class="main">Test drive on screen</button><button id="clap" class="main" hidden>Clap</button><button id="rev">Reverse direction</button></div><p id="live" role="status"></p></section>
 </div>
+<div class="settings">
 <div class="set">
 <label for="scale">Scale<span class="scale">1: <input id="scale" type="number" min="1" max="20" step="0.5" value="3"></span><small id="scaleHint"></small></label>
 <label for="paper">Paper size<select id="paper"><option value="297,210">A4</option><option value="210,148">A5</option><option value="420,297">A3</option><option value="279.4,215.9">US Letter</option></select></label>
+<label for="speed">Speed<select id="speed"><option value="20">Slow</option><option value="30" selected>Normal</option><option value="50">Fast</option><option value="80">Very fast</option></select><small>Slower follows the line better</small></label>
+<label for="begin">Start<select id="begin"><option value="0" selected>When I press B</option><option value="1">As soon as it arrives</option></select><small>As soon as it arrives: put the robot on the start line before you send. It counts down from 3</small></label>
+</div>
+<details id="more"><summary id="moreSum">Advanced settings</summary>
+<div class="set">
 <label for="ink">Pen darkness<input id="ink" type="range" min="8" max="50" value="22"><small>Move left for a faint line, right to ignore smudges</small></label>
 <label for="tol">Path detail<input id="tol" type="range" min="1" max="6" value="4"><small>More detail means more, shorter moves</small></label>
 <label for="symbols">Symbols in photos<select id="symbols"><option value="1">Recognize</option><option value="0">Ignore</option></select><small>Choose Ignore if your drawing has none. The start arrow still works</small></label>
 <label for="style">Driving<select id="style"><option value="smooth">Smooth</option><option value="stops">With stops</option></select><small>Smooth and Speed need the latest robot program</small></label>
-<label for="speed">Speed<select id="speed"><option value="20">Slow</option><option value="30" selected>Normal</option><option value="50">Fast</option><option value="80">Very fast</option></select><small>Slower follows the line better</small></label>
 <label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
 <label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="0">Ignore</option></select><small>The robot only sees what is straight ahead. Choose Ignore if it stops for walls. Needs the latest robot program</small></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits, or there and back</small></label>
-<label for="begin">Start<select id="begin"><option value="0">When I press B</option><option value="1" selected>As soon as it arrives</option></select><small>The robot counts down from 3 first. Put it on the start line before you send. Needs the latest robot program</small></label>
 <label for="end">End of the line<select id="end"><option value="0">Stop and wait</option><option value="1">Turn and drive back</option></select><small>For open paths. The way back ends at the start</small></label>
 </div>
+</details></div>
 <section><h2>Send to robot</h2>
 <label for="addr"><b>Number on the robot's screen</b></label>
 <div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" value="192.168.1.155" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
@@ -82,7 +88,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <details><summary>More info</summary>
 <div class="two">
 <section><h2>How to drive</h2>
-<ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot, unless Start is set to As soon as it arrives. In that case, put it in place before you tap Send. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol></section>
+<ol><li>Your phone or computer must be on the same Wi-Fi as the robot.</li><li>Tap Send to robot. The robot beeps when it has the path.</li><li>Put the robot on the floor, pointing along the arrow at the start.</li><li>Press B on the robot. The first time, it checks its wheels with a short drive and a spin. Press A to stop.</li></ol><p>With Start set to As soon as it arrives, put the robot in place before you tap Send and start.</p></section>
 <section><h2>First time only</h2>
 <p>The robot needs a small program that joins your Wi-Fi and waits for a path.</p>
 <ol><li>Open <a href="https://github.com/sjcarmona/mbotCircuits/blob/main/robot.py" target="_blank" rel="noopener">robot.py on GitHub</a> and copy it with the copy button above the code.</li><li>On a computer, open <a href="https://ide.mblock.cc" target="_blank" rel="noopener">ide.mblock.cc</a>, choose Upload mode, connect the robot and open the Python tab.</li><li>Paste it, type in your Wi-Fi name and password, and upload.</li></ol>
@@ -92,8 +98,10 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div></details>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=13"></script>
-<script src="draw.js?v=3"></script>
+<script src="reader.js?v=14"></script>
+<script src="draw.js?v=4"></script>
+<script src="examples.js?v=1"></script>
+<script src="testdrive.js?v=1"></script>
 <script>
 {
 const $ = id => document.getElementById(id), R = window.Reader;
@@ -103,8 +111,8 @@ const INK = '#1746d1', GO = '#e0301e';
 
 // Remember the settings in this browser
 const saved = ['scale', 'style', 'speed', 'smoothness', 'paper', 'laps', 'begin', 'obstacle', 'end', 'symbols', 'tol', 'ink', 'addr'];
-try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); if (!o.v) delete o.begin; /* saved before automatic start became the default */ for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
-const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify({ v: 2, ...Object.fromEntries(saved.map(k => [k, $(k).value])) })); } catch {} };
+try { const o = JSON.parse(localStorage.getItem('drawing-path') || '{}'); if (!(o.v >= 3)) delete o.begin; /* saved while automatic start was the default */ for (const k of saved) if (o[k]) $(k).value = o[k]; } catch {}
+const save = () => { try { localStorage.setItem('drawing-path', JSON.stringify({ v: 3, ...Object.fromEntries(saved.map(k => [k, $(k).value])) })); } catch {} };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : d; };
 
 function sheetSize() {
@@ -183,16 +191,7 @@ const symbolSpot = () => S.moves ? { ...besidePath([.25, .5, .75, .12, .37, .62,
 function findActions() {
   if (!S.moves) return [];
   const k = num('scale', 1, 20, 3) / 10, l = S.moves.track;
-  const list = symbolsNow().map(s => {
-    const p = [s.x * k, s.y * k]; let best = null, run = 0;
-    for (let i = 1; i < (goesBack() ? (l.length + 1) / 2 : l.length); i++) {
-      const [a, b] = [l[i - 1], l[i]], d = R.dist(a, b), t = d ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
-      const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = R.dist(p, q);
-      if (!best || far < best.far) best = { far, cm: Math.round((run + d * t) * 10) / 10, at: q, kind: s.kind, letter: Sheet.LETTERS[s.kind] };
-      run += d;
-    }
-    return best;
-  });
+  const list = symbolsNow().map(s => ({ ...R.along(l, [s.x * k, s.y * k], goesBack() ? (l.length + 1) / 2 : l.length), kind: s.kind, letter: Sheet.LETTERS[s.kind] }));
   // On the way back it passes them all again, except one right at the turning point
   if (goesBack()) for (const a of [...list]) { const cm = Math.round((S.moves.lengthCm - a.cm) * 10) / 10; if (Math.abs(cm - a.cm) > 5) list.push({ ...a, cm }); }
   return list.sort((a, b) => a.cm - b.cm);
@@ -264,15 +263,15 @@ function traced() {
 const goesBack = () => !!S.traced && S.traced.ok && !S.traced.closed && $('end').value === '1';
 function plan() {
   if (!S.traced) return;
-  stop(); save();
+  stop(); save(); countChanged();
   const t = S.traced, scale = num('scale', 1, 20, 3), tol = [3, 2.2, 1.6, 1.2, .8, .5][num("tol", 1, 6, 4) - 1];
   $('scaleHint').textContent = `10 cm on paper = ${+(10 * scale).toFixed(1)} cm on the floor`;
   for (const id of ['drive', 'rev', 'copy']) $(id).disabled = !t.ok;
   if (!t.ok) {
     S.moves = null; link(); $('facts').textContent = S.mode === 'draw' && sheet.empty ? 'Nothing drawn yet' : 'No line found'; $('code').value = '';
     $('note').textContent = S.mode === 'draw' ? (sheet.empty ? '' : 'The line is too short. Draw a longer one, or add a shape.')
-      : t.why === 'blob' ? 'The dark area is too wide to be a line. Check the corners, or move Pen darkness to the right.'
-      : 'I could not see a line. Check the corners, or move Pen darkness to the left. A thick, dark pen works best.';
+      : t.why === 'blob' ? 'The dark area is too wide to be a line. Check the corners, or move Pen darkness to the right, under Advanced settings.'
+      : 'I could not see a line. Check the corners, or move Pen darkness to the left, under Advanced settings. A thick, dark pen works best.';
     return drawPath();
   }
   const smooth = $('style').value === 'smooth'; $('smoothness').disabled = !smooth;
@@ -286,7 +285,7 @@ function plan() {
   if (t.gap > 3) notes.push(`The ends were ${Math.round(t.gap)} mm apart, so I joined them.`);
   if (t.skipped.length) notes.push('The red parts are left out, because the robot can only follow one line.');
   if (S.mode === 'draw' ? t.others : S.symbols.some(s => !s.kind)) notes.push('I used the largest drawing and ignored the others.');
-  if (!smooth && m.moves.length > 60) notes.push('That is a lot of moves, and small errors add up. Try less path detail.');
+  if (!smooth && m.moves.length > 60) notes.push('That is a lot of moves, and small errors add up. Try less path detail, under Advanced settings.');
   if (Math.max(m.widthCm, m.heightCm) < 40) notes.push('This is small for the robot. Try a larger scale.');
   $('note').textContent = notes.join(' ');
   $('code').value = R.makeProgram(stops, { scale, laps: Math.round(num('laps', 1, 10, 1)), closed: t.closed || goesBack(), speed: num('speed', 10, 100, 30) });
@@ -298,7 +297,7 @@ function link() {
   $('send').textContent = auto ? 'Send and start' : 'Send to robot';
   // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');
-  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : '';
+  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : 'Then put the robot on the floor at the start, pointing along the arrow, and press B on the robot. Press A to stop.';
 }
 function drawPath(robot) {
   if (!S.flat) return;
@@ -324,31 +323,35 @@ function drawPath(robot) {
   }
   const [x, y, h] = robot || [...m.track[0], m.heading];
   qx.save(); qx.translate(x * s, y * s); qx.rotate(h * Math.PI / 180); qx.scale(u, u);
+  if (robot && tour.lights) { const g = qx.createRadialGradient(4, 0, 6, 4, 0, 52); g.addColorStop(0, '#ffb400'); g.addColorStop(.45, '#ffc800a0'); g.addColorStop(1, '#ffd21f00'); qx.fillStyle = g; qx.fillRect(-50, -54, 108, 108); }
   qx.beginPath(); [[24, 0], [-12, -14], [-5, 0], [-12, 14]].forEach((p, i) => qx[i ? 'lineTo' : 'moveTo'](...p)); qx.closePath();
   qx.fillStyle = GO; qx.strokeStyle = '#fff'; qx.lineWidth = 2.5; qx.stroke(); qx.fill(); qx.restore();
 }
 
-// Test drive: replay the same moves that go to the robot
-let raf = 0;
-function stop() { cancelAnimationFrame(raf); raf = 0; $('drive').textContent = 'Test drive on screen'; }
+// Test drive: replay the same moves and symbols that go to the robot. One lap, at most about 15 seconds without the waiting.
+let raf = 0, tour = null;
+function stop() { cancelAnimationFrame(raf); raf = 0; tour = null; $('drive').textContent = 'Test drive on screen'; $('clap').hidden = true; $('live').textContent = ''; }
 $('drive').onclick = () => {
   if (raf) { stop(); return drawPath(); }
-  const m = S.moves, parts = []; let h = m.heading, T = 0;
-  m.moves.forEach(([turn, cm], i) => {
-    if (turn) { parts.push([T, T += Math.abs(turn) / 240, m.track[i], m.track[i], h, h + turn]); h += turn; }
-    parts.push([T, T += cm / 60, m.track[i], m.track[i + 1], h, h]);
-  });
-  const t0 = performance.now(), speed = Math.max(1, T / 12);
-  $('drive').textContent = 'Stop test drive';
+  const o = { pace: num('speed', 10, 100, 30), smooth: $('style').value === 'smooth', sharp: num('smoothness', 3, 20, 8) < 8 ? 50 : 100 }, actions = findActions();
+  const quick = Math.max(1, TestDrive.seconds(S.moves, actions, o) / 15);
+  tour = TestDrive.start(S.moves, actions, o); $('drive').textContent = 'Stop test drive';
+  let last = performance.now(), said = '';
   const tick = now => {
-    const t = (now - t0) / 1000 * speed, p = parts.find(q => q[1] > t);
-    if (!p) { stop(); return drawPath(); }
-    const a = Math.max(0, (t - p[0]) / (p[1] - p[0]));
-    drawPath([p[2][0] + (p[3][0] - p[2][0]) * a, p[2][1] + (p[3][1] - p[2][1]) * a, p[4] + (p[5] - p[4]) * a]);
+    tour.step(Math.min(.1, Math.max(0, now - last) / 1000) * quick); last = now;
+    if (tour.done) { stop(); $('live').textContent = 'Test drive finished'; return drawPath(); }
+    const rate = tour.rate, text = tour.waiting ? 'Switch: the robot waits until you clap' : `Speed ${rate}${rate > o.pace ? ', faster' : rate < o.pace ? ', slower' : ''}${tour.lights ? '. Lights on' : ''}`;
+    if (text !== said) { $('live').textContent = said = text; $('clap').hidden = !tour.waiting; }
+    drawPath([tour.x, tour.y, tour.heading]);
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
 };
+$('clap').onclick = () => { if (tour) tour.go(); $('drive').focus(); };
+
+// How many advanced settings differ from the usual ones, because they stay hidden and are remembered
+const usual = {}; for (const e of $('more').querySelectorAll('select,input')) usual[e.id] = e.tagName === 'SELECT' ? [...e.options].find(p => p.defaultSelected)?.value ?? e.options[0].value : e.defaultValue;
+function countChanged() { const n = Object.keys(usual).filter(k => $(k).value !== usual[k]).length; $('moreSum').textContent = `Advanced settings${n ? ` (${n} changed)` : ''}`; }
 
 // Corner handles
 const at = (c, e) => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
@@ -370,7 +373,7 @@ $('rev').onclick = () => { if (S.traced.closed) S.reverse = !S.reverse; else S.s
 $('auto').onclick = findCorners;
 $('flip').onclick = () => { S.flip = !S.flip; read(); };
 $('paper').onchange = read;
-$('ink').onchange = () => trace(); $('symbols').onchange = () => { S.fixed = []; trace(); };
+$('ink').onchange = () => { countChanged(); trace(); }; $('symbols').onchange = () => { S.fixed = []; trace(); };
 $('style').onchange = $('speed').onchange = $('smoothness').onchange = $('obstacle').onchange = $('begin').onchange = $('end').onchange = plan;
 $('send').addEventListener('click', link);
 for (const id of ['scale', 'laps', 'tol']) $(id).oninput = plan;
@@ -400,27 +403,8 @@ $('file').onchange = e => {
 };
 let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (S.mode === 'draw') sheet.paint(); else drawPhoto(); if (!raf) drawPath(); }); });
 
-// Examples, drawn as pretend photos. A symbol sits in the line, at a part (0 to 1) of the way along it.
-function circuit(line, symbols, arrow) {
-  const at = d => { let i = 1; while (i < line.length - 1 && d > R.dist(line[i - 1], line[i])) d -= R.dist(line[i - 1], line[i++]); const [a, b] = [line[i - 1], line[i]], l = R.dist(a, b); return { x: a[0] + (b[0] - a[0]) * d / l, y: a[1] + (b[1] - a[1]) * d / l, a: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
-  const put = (parts, { x, y, a }, size) => parts.map(l => l.map(([p, q]) => [x + size * (p * Math.cos(a) - q * Math.sin(a)), y + size * (p * Math.sin(a) + q * Math.cos(a))]));
-  const total = R.length(line), out = []; let from = 0;
-  for (const [kind, part] of [...symbols, ['', 1]]) { // the line up to each symbol, then the symbol
-    const to = kind ? total * part - 17.5 : total, piece = [];
-    for (let d = from; d < to; d++) piece.push(at(d));
-    out.push([...piece, at(to)].map(p => [p.x, p.y]));
-    if (kind) out.push(...put(Sheet.lines(kind), at(total * part), 1.17));
-    from = to + 35;
-  }
-  return [...out, ...put([[[-17, 0], [17, 0]], [[7, -7], [17, 0], [7, 7]]], arrow, 1)];
-}
-const turns = Array.from({ length: 111 }, (_, i) => { const a = i / 110 * 5.5 * Math.PI, r = 6 + 54 * i / 110; return [118 - r * Math.sin(a), 88 + r * Math.cos(a)]; });
-const EXAMPLES = { // the first one is shown when the page opens
-  'Star track': () => [R.curve(Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI, r = 66 + 16 * Math.cos(6 * a); return [148 + 1.15 * r * Math.cos(a), 105 + r * Math.sin(a)]; }), true)],
-  Snail: () => [[...turns, ...R.curve([turns[110], [185, 118], [205, 140], [226, 118], [232, 80], [250, 62], [266, 78], [262, 104], [250, 140], [228, 168], [180, 174], [60, 174]])]],
-  'Electronic 1': () => circuit([[45, 45], [250, 43], [251, 160], [44, 162], [45, 45]], [['resistor', .14], ['bulb', .41], ['switch', .66], ['battery', .9]], { x: 95, y: 184, a: 0 }),
-  'Electronic 2': () => circuit([[40, 35], [130, 35], [130, 100], [175, 100], [175, 35], [262, 35], [262, 165], [40, 165], [40, 35]], [['battery', .054], ['bulb', .369], ['resistor', .5], ['switch', .711], ['bulb', .922]], { x: 85, y: 187, a: Math.PI })
-};
+// Examples, drawn as pretend photos. The first one is shown when the page opens.
+const EXAMPLES = window.Examples;
 for (const name in EXAMPLES) {
   const b = document.createElement('button'); b.textContent = name; $('examples').append(b);
   b.onclick = () => usePhoto(R.pretendPhoto(EXAMPLES[name](), { pen: 3 }), true);

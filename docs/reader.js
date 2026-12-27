@@ -707,6 +707,18 @@ while True:
 `;
 }
 
+// The place on a path (its first n points) that is nearest to p, and how many cm along the path that is
+function along(track, p, n = track.length) {
+  let best = null, run = 0;
+  for (let i = 1; i < n; i++) {
+    const [a, b] = [track[i - 1], track[i]], d = dist(a, b), t = d ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
+    const at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = dist(p, at);
+    if (!best || far < best.far) best = { far, at, cm: Math.round((run + d * t) * 10) / 10 };
+    run += d;
+  }
+  return best;
+}
+
 // Link that hands the path to the robot over the home Wi-Fi (read by robot.py)
 function robotLink(address, r, laps, closed, smooth, speed, look, watch, actions, tap) {
   const host = address.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
@@ -752,5 +764,5 @@ function curve(ps, closed) {
   return out;
 }
 
-root.Reader = { PPM, homography, project, findSheet, isWide, flatten, findInk, traceLine, findSymbols, makeMoves, makeProgram, robotLink, easyStart, nearest, pretendPhoto, curve, length, dist };
+root.Reader = { PPM, homography, project, findSheet, isWide, flatten, findInk, traceLine, findSymbols, makeMoves, makeProgram, along, robotLink, easyStart, nearest, pretendPhoto, curve, length, dist };
 })(typeof window === 'undefined' ? globalThis : window);

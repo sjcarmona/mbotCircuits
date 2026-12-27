@@ -38,11 +38,14 @@ Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives 
 - `docs/index.html`: the web page. Open it in a browser, or serve `docs/` with GitHub Pages.
 - `docs/draw.js`: the sheet for drawing on the page.
 - `docs/reader.js`: finds the paper and the line, and turns the line into robot moves.
+- `docs/examples.js`: the example drawings.
+- `docs/testdrive.js`: the test drive on the screen.
 - `robot.py`: runs on the robot, joins the Wi-Fi and waits for a path.
+- `tests/`: checks for the page and the robot program, see [Tests](#tests).
 
 ## Security
 
-The robot listens on HTTP port 80 on the local network. There is no authentication in the request-handling code, so anyone on the same network can send it a path and make it drive. Only use the robot on a trusted, isolated network.
+The robot listens on HTTP port 80 on the local network. There is no authentication in the request-handling code, so anyone on the same network can send it a path and make it drive. Only use the robot on a trusted, isolated network. The robot refuses a path with missing, unknown or out-of-range values and keeps the one it had, but this doesn't replace a password.
 
 After the first upload, the Wi-Fi name and password are also stored as plain text on the robot, in a file called `wifi.txt`.
 
@@ -72,6 +75,10 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 5. Put the robot at the start, pointing along the arrow, and press B. Press A to stop.
 
 To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
+
+Test drive on screen shows the drive before you send it, with the lights, the speed changes and the switches. At a switch, tap Clap to go on.
+
+The settings below are under Advanced settings on the page, which also shows how many of them you have changed.
 
 On an open line, the robot stops at the end. Set End of the line to Turn and drive back to make it return to the start. If your drawing has no symbols, set Symbols in photos to Ignore, so that nothing is mistaken for one.
 
@@ -116,6 +123,21 @@ This project follows **one continuous line**. It is not a general drawing-to-rob
 - In a photo it knows only the start arrow and the four symbols above, and it can get them wrong. Correct them under Symbols found, below the path.
 
 Check the blue path on the page before you send it.
+
+## Tests
+
+The tests need no robot and no extra packages, only [Node.js](https://nodejs.org) 20 or newer and Python 3.8 or newer. Run them in this folder:
+
+```
+node --test tests/page.test.js
+python3 -m unittest discover tests
+```
+
+- `tests/page.test.js` reads the example drawings like photos and checks the line, the symbols, the moves, the link for the robot and the test drive.
+- `tests/test_robot.py` runs `robot.py` on a pretend robot (`tests/robot_sim.py`). It sends good and broken paths, drives the examples and checks the symbols, obstacles and stop button.
+- `tests/links.json` holds the links that the page makes for the examples, so that the robot tests can drive them. After a wanted change in the page, update it with `node tests/links.js`.
+
+The pretend robot is simpler than the real one, so try changes to `robot.py` on the floor too.
 
 ## License
 

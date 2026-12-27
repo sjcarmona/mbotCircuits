@@ -1,5 +1,30 @@
 # mbotCircuits Kids: Drawing to Robot Path for Makeblock mBot2 
 
+## What is this? (to read with kids)
+
+**You draw a road. The robot drives it.**
+
+1. **Draw.** Take a thick, dark pen and draw one long line on paper. It can be a race track, a snail or anything you like.
+2. **Take a photo.** A grown-up photographs the drawing with a phone.
+3. **Watch it drive.** The robot drives the same shape on the floor, only bigger.
+
+**How does the robot know where to go?** It can't see your drawing. The phone looks at the photo, finds your line and turns it into a list of small steps, like a treasure map: "go forward a bit, turn a little, go forward again". It sends the list to the robot. The robot follows the steps and measures how far its wheels have turned, so it knows how far it has gone.
+
+**You can add magic signs to your line:**
+
+| Draw this | What the robot does |
+| --- | --- |
+| Battery | Goes faster |
+| Resistor (a zigzag) | Goes slower |
+| Light bulb | Turns its lights on, or off again |
+| Switch | Stops and waits until you clap |
+
+These are real signs that people use to draw electric circuits.
+
+**Try this together:** before the robot starts, point to where you think it will finish. Were you right?
+
+*Grown-ups: everything you need to set it up is below. You can [try the page](https://sjcarmona.github.io/mbotCircuits/) without a robot.*
+
 A software contribution integrating paper detection, image-based path extraction, geometric reconstruction and encoder-based trajectory tracking for the Makeblock mBot2 platform.
 
 Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives it on the floor.

@@ -1,6 +1,6 @@
 # mbotCircuits
 
-Draw a circuit on paper, take a photo, and an mBot2 drives it on the floor.
+Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives it on the floor.
 
 - `docs/index.html`: the web page. Open it in a browser, or serve `docs/` with GitHub Pages.
 - `docs/draw.js`: the sheet for drawing on the page.
@@ -53,8 +53,29 @@ Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts
 
 With Obstacles set to Stop and wait, the robot stops when something is close in front of it and goes on when the way is clear. It only sees what is straight ahead.
 
-With smooth driving, the robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
+The robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
 
 The photo is processed in the browser and is not uploaded.
 
-`docs/index.html` contains a copy of `robot.py` for its Copy button. Change both together.
+## How it finds the path
+
+1. **Find the sheet.** The page looks for the paper in the photo and flattens it, as if seen from straight above. Drag the corners if it gets them wrong.
+2. **Find the ink.** Anything clearly darker than the paper around it counts as ink, so shadows matter less.
+3. **Keep one drawing.** Only the largest connected drawing is used. Anything that doesn't touch it is ignored.
+4. **Thin the line.** The line is reduced to its middle and cut into pieces wherever lines meet or cross. Loose ends shorter than 12 mm are dropped.
+5. **Choose one route.** Starting from each piece, in both directions, the page walks along the line. Where lines meet, it takes the straightest way on, and it uses each piece only once. The longest of these routes wins, but a closed circuit counts 1.6 times its length, so circuits are preferred. If the two ends of an open route are less than 20 mm apart, they are usually joined.
+6. **Make the moves.** The route is smoothed, scaled up, and turned into turns and distances for the robot.
+
+It doesn't try every possible combination, so the result is a good main route, not always the longest one. Branches that aren't part of it are shown in red and not driven.
+
+With Draw here, steps 1 and 2 aren't needed.
+
+## What it can't do
+
+This project follows **one continuous line**. It is not a general drawing-to-robot system, and it doesn't understand arbitrary sketches:
+
+- Side branches and separate drawings are left out. The robot can't lift off and continue somewhere else.
+- Crossings work when the line goes straight on, as in a figure eight. At other junctions it may choose a different way than you meant.
+- Symbols and the start arrow work only in Draw here. In a photo they are not recognized.
+
+Check the blue path on the page before you send it.

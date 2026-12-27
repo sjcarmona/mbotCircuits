@@ -87,3 +87,5 @@ Check the blue path on the page before you send it.
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Santiago Javier Carmona, Geneva.
+
+The code was written by Claude Code (Opus 5.6).

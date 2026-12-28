@@ -274,30 +274,51 @@ class Faces(unittest.TestCase):
     def test_happy_while_driving_and_laughing_at_the_end(self):
         for smooth in (0, 1):
             robot = self.play(SQUARE % smooth)
-            self.assertEqual(robot.screen, [robot.face("open", "smile"), robot.face("glad", "laugh")])
-            robot.program["ready"]()  # the next text takes the face away
-            self.assertIn("192.168.1.50", robot.screen[-1])
+            self.assertEqual(robot.screen, [robot.face("open", "tongue"), robot.face("glad", "laugh")])
+            robot.program["ready"]()
+            self.assertEqual(robot.screen[-1], robot.face("wink", "smile"))
 
     def test_surprised_and_blinking_at_an_obstacle(self):
         robot = self.play((LINE % 1).replace("&a=", ""), gap=lambda r: max(4, 60 - r.x - 9) if r.t < 20 else 300)
         first = robot.screen.index(robot.face("wide", "round"))
         self.assertEqual(robot.screen[first:first + 4], [robot.face("wide", "round"), robot.face("shut", "round")] * 2)
-        self.assertEqual(robot.screen[-2:], [robot.face("open", "smile"), robot.face("glad", "laugh")])
+        self.assertEqual(robot.screen[-2:], [robot.face("open", "tongue"), robot.face("glad", "laugh")])
 
     def test_waits_quietly_at_a_switch(self):
         robot = self.play(LINE % 1 + "60,w", loud=lambda t: 90 if t > 25 else 10)
-        self.assertEqual(robot.screen, [robot.face("open", "smile"), robot.face("shut", "flat", "Clap or B"), robot.face("open", "smile"), robot.face("glad", "laugh")])
+        self.assertEqual(robot.screen, [robot.face("open", "tongue"), robot.face("listen", "small"), robot.face("open", "tongue"), robot.face("glad", "laugh")])
 
     def test_does_not_laugh_when_it_is_stopped(self):
         for smooth in (0, 1):
             robot = self.play(SQUARE % smooth, press=lambda button, t: button == "a" and t > 8)
             self.assertEqual(robot.screen[-1], robot.face("open", "flat"))
 
-    def test_shows_what_went_wrong(self):
+    def test_wakes_up_while_connecting(self):
         robot = Robot()
-        robot.program["drive_path"] = lambda: "Lost the path"
+        self.assertEqual(robot.program["connect"](), "192.168.1.50")
+        self.assertEqual(robot.screen[:4], [robot.face("shut", "flat"), robot.face("half", "round"), robot.face("half", "flat"), robot.face("open", "smile")])
+        slow = Robot()
+        slow.joins = 30
+        slow.program["connect"]()
+        self.assertIn(slow.face("open", "sad"), slow.screen)
+
+    def test_shows_no_text_by_default(self):
+        robot = Robot()
+        robot.program["address"] = robot.program["connect"]()
+        robot.program["ready"]()
+        robot.send(SQUARE % 1)
+        robot.program["count_down"]()
         robot.program["run_path"]()
-        self.assertEqual(robot.screen[-2:], [robot.face("lost", "sad"), "Lost the path"])
+        robot.program["check_again"]()
+        self.assertFalse([shown for shown in robot.screen if isinstance(shown, str)])
+
+    def test_every_state_has_a_good_picture(self):
+        robot = Robot()
+        for eyes in robot.program["EYES"]:
+            for mouth in robot.program["MOUTHS"]:
+                self.assertEqual(len(robot.face(eyes, mouth)), 256)
+        for rows in list(robot.program["EYES"].values()) + list(robot.program["MOUTHS"].values()):
+            self.assertEqual({len(row) for row in rows}, {10})
 
     def test_shows_text_when_it_cannot_draw(self):
         robot = Robot()
@@ -306,6 +327,56 @@ class Faces(unittest.TestCase):
         robot.program["use_wheels"](20.42 / 360, -20.42 / 360, 11.6)
         robot.program["run_path"]()
         self.assertEqual(robot.screen[-2:], ["Driving\nA = stop", "Done"])
+
+
+class Text(unittest.TestCase):
+    """The joystick switches between faces and text."""
+
+    def test_joystick_up_shows_the_address_and_up_again_the_face(self):
+        robot = Robot(press=lambda button, t: button == "up" and (1 < t < 2 or 3 < t < 4))
+        robot.program["ready"]()
+        robot.program["pause"](2.5)
+        self.assertEqual(robot.screen, [robot.face("up", "flat"), "192.168.1.50\nNo path yet"])
+        robot.program["pause"](2)
+        self.assertEqual(robot.screen[-1], robot.face("up", "flat"))
+
+    def test_text_stays_on_for_the_whole_drive(self):
+        robot = Robot()
+        robot.send(LINE % 1 + "60,w")
+        robot.loud = lambda t: 90 if t > 30 else 10
+        robot.program["use_wheels"](20.42 / 360, -20.42 / 360, 11.6)
+        robot.program["verbose"] = True
+        robot.screen.clear()
+        robot.program["run_path"]()
+        self.assertEqual(robot.screen, ["Driving\nA = stop", "Clap or B\n= go on\nA = stop", "Driving\nA = stop", "Done"])
+
+    def test_works_while_waiting_at_an_obstacle_and_a_switch(self):
+        for link, world, words in (((LINE % 1).replace("&a=", ""), {"gap": lambda r: max(4, 60 - r.x - 9) if r.t < 25 else 300}, "Obstacle"), (LINE % 1 + "60,w", {"loud": lambda t: 90 if t > 25 else 10}, "Clap or B")):
+            robot = Robot(press=lambda button, t: button == "up" and 20 < t < 21, **world)
+            robot.send(link)
+            robot.program["use_wheels"](20.42 / 360, -20.42 / 360, 11.6)
+            robot.program["run_path"]()
+            texts = [shown for shown in robot.screen if isinstance(shown, str)]
+            self.assertTrue(texts[0].startswith(words), texts)
+
+    def test_shows_what_went_wrong_afterwards(self):
+        robot = Robot()
+        robot.send(SQUARE % 1)
+        robot.program["drive_path"] = lambda: "Lost the path"
+        robot.program["run_path"]()
+        self.assertEqual(robot.screen[-1], robot.face("lost", "sad"))
+        robot.program["verbose"] = True
+        robot.program["ready"]()
+        self.assertEqual(robot.screen[-1], "192.168.1.50\nLost the path\nPress B")
+        robot.send(SQUARE % 1)  # a new path is a new start
+        self.assertIn("Path ready", robot.screen[-1])
+
+    def test_shows_the_wifi_details_while_connecting(self):
+        robot = Robot()
+        robot.program["verbose"] = True
+        robot.program["connect"]()
+        self.assertIn("your network name", robot.screen[-1])
+        self.assertNotIn(robot.program["WIFI_PASSWORD"], "".join(robot.screen))
 
 
 if __name__ == "__main__":

@@ -82,7 +82,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div>
 </details></div>
 <section><h2>Send to robot</h2>
-<label for="addr"><b>Number on the robot's screen</b></label>
+<label for="addr"><b>Robot's address</b> (push its joystick up to see it)</label>
 <div class="row"><input id="addr" type="text" inputmode="decimal" placeholder="192.168.1.50" value="192.168.1.155" autocomplete="off"><a id="send" class="main btn" target="_blank" rel="noopener">Send to robot</a></div>
 <p class="soft" id="sendHint" role="status"></p></section>
 <details><summary>More info</summary>
@@ -298,7 +298,7 @@ function link() {
   $('send').textContent = auto ? 'Send and start' : 'Send to robot';
   // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');
-  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Type the number that the robot shows on its screen.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : 'Then put the robot on the floor at the start, pointing along the arrow, and press B on the robot. Press A to stop.';
+  $('sendHint').textContent = !S.moves ? 'Find a line first.' : !a ? 'Push the joystick on the robot up and type the number it shows.' : !l ? 'That does not look like an address. It should look like 192.168.1.50.' : auto ? 'First put the robot on the floor at the start, pointing along the arrow. It counts down from 3, then drives. Press A to stop.' : 'Then put the robot on the floor at the start, pointing along the arrow, and press B on the robot. Press A to stop.';
 }
 function drawPath(robot) {
   if (!S.flat) return;

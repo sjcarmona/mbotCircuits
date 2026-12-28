@@ -40,6 +40,7 @@ Draw one continuous line or circuit on paper, take a photo, and an mBot2 drives 
 - `docs/reader.js`: finds the paper and the line, and turns the line into robot moves.
 - `docs/examples.js`: the example drawings.
 - `docs/testdrive.js`: the test drive on the screen.
+- `docs/faces.png`: the faces the robot shows.
 - `robot.py`: runs on the robot, joins the Wi-Fi and waits for a path.
 - `tests/`: checks for the page and the robot program, see [Tests](#tests).
 
@@ -60,9 +61,9 @@ After the first upload, the Wi-Fi name and password are also stored as plain tex
 
 2. Run `python3 make_upload.py`. It puts the Wi-Fi details into a copy of `robot.py`, saves that as `robot_upload.py` and, on a Mac, copies it.
 3. Open [ide.mblock.cc](https://ide.mblock.cc), choose Upload mode, connect the robot and open the Python tab. Paste and upload.
-4. The robot shows its address, such as 192.168.1.50.
+4. The robot's face wakes up while it joins the Wi-Fi. When the eyes look up, or it winks because it still has a path, it's connected. Push the joystick up to see its address, such as 192.168.1.50. Push it up again to get the face back.
 
-The first upload needs `make_upload.py`. The robot then remembers the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot shows "No Wi-Fi saved", use `make_upload.py` again.
+The first upload needs `make_upload.py`. The robot then remembers the Wi-Fi, so later uploads can use `robot.py` as it is. If the robot looks sad and never wakes up, push the joystick up. If it says "No Wi-Fi saved", use `make_upload.py` again.
 
 Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the repository.
 
@@ -71,7 +72,7 @@ Git ignores `wifi.txt` and `robot_upload.py`, so the password stays out of the r
 1. Draw one line on a sheet of paper with a thick, dark pen.
 2. Open the page on a phone that is on the same Wi-Fi. Photograph the whole sheet on a darker table.
 3. Set the scale (1:3 means 10 cm on paper is 30 cm on the floor), the start and the direction.
-4. Type the robot's address and tap Send to robot.
+4. Type the robot's address (joystick up shows it) and tap Send to robot. The robot winks when it has the path.
 5. Put the robot at the start, pointing along the arrow, and press B. Press A to stop.
 
 To skip pressing B, set Start to As soon as it arrives. Put the robot at the start before you send: it counts down from 3, then drives.
@@ -97,13 +98,45 @@ With Obstacles set to Stop and wait, the robot stops when something is close in 
 
 With Obstacles set to Drive around, it backs up 10 cm, turns 90 degrees, drives around the obstacle and goes back to the line. It takes the side where the line goes on, or the other side if that one is blocked. This needs Smooth driving, about 50 cm of free space beside the line and an obstacle up to about 20 cm wide. If the line ends at the obstacle, it waits. If it finds no way around, it stops. It can miss things that stand right after a corner.
 
-While it drives, the robot's screen shows a face instead of text: happy when driving, surprised and blinking at an obstacle, eyes closed at a switch, laughing at the end, and sad if it gets lost. Button A always stops it.
+The robot's screen shows a face that tells you what it is doing, see [Faces and text](#faces-and-text). Button A always stops a drive.
 
 Before the very first drive, the robot does a short [wheel check](#troubleshooting): leave about 40 cm free in front of it.
 
 The robot keeps the last path, so B still works after switching it off, even without Wi-Fi.
 
 The photo is processed in the browser and is not uploaded.
+
+## Faces and text
+
+The screen shows only faces by default:
+
+![The robot's faces: waking up, ready, driving, obstacle, switch, done, problem and more](docs/faces.png)
+
+| Face | What it means | What you can do |
+| --- | --- | --- |
+| Waking up, yawning | It is joining the Wi-Fi | Wait a moment |
+| Sad | It has no Wi-Fi yet, or no Wi-Fi details are saved | Push the joystick up to read more, or press B to drive the last path |
+| Eyes looking up | Connected, but it has no drawing yet | Send one from the page |
+| Winking | It has a path and is ready | Put it at the start and press B |
+| Big laugh, wide eyes | It counts down 3, 2, 1 | Take your hands away, or press A to cancel |
+| Tongue out | It is driving | Enjoy, or press A to stop |
+| Surprised, blinking | Something is in the way | Clear the way, or press A to stop |
+| Looking to the side | It is driving around an obstacle | Leave it some space |
+| Big ear | It is listening at a switch | Clap or press B to go on, or press A to stop |
+| Laughing, eyes closed | It finished the drive | Send another drawing |
+| Serious | You stopped it with A | Press B to start again from the start |
+| Eyes looking down | It is checking its wheels | Don't touch it |
+| Smiling, eyes closed | The wheels are OK | Nothing |
+| Sad, crossed eyes | Something went wrong | Push the joystick up to read what |
+
+To see text instead (verbose mode), push the joystick up. Push it up again to go back to the faces. The text shows:
+
+- the robot's address, which you need to type on the page
+- which button to press
+- details while it joins the Wi-Fi, including the network name
+- what went wrong, after a sad face with crossed eyes
+
+You can switch whenever the robot is waiting, also at a switch or an obstacle, but not while it is moving. If nothing happens, hold the joystick up a little longer. The robot starts with faces each time you switch it on.
 
 ## How it finds the path
 
@@ -125,12 +158,12 @@ The [wiki](https://github.com/sjcarmona/mbotCircuits/wiki) explains each step in
 **The robot drifts off the line.** Set Speed to a slower value first. If it still drifts, repeat the wheel check:
 
 1. Put the robot on the floor where you will drive, with about 40 cm free in front. It doesn't look for obstacles during the check.
-2. When the screen shows the robot's address, push the joystick down and take your hand away.
-3. The robot drives 20 cm forward, 20 cm back, and turns once all the way around. Wait for "Wheels OK".
+2. When the robot is connected and waiting, push the joystick down and take your hand away.
+3. The robot drives 20 cm forward, 20 cm back, and turns once all the way around. Wait until it smiles.
 
 **What is the wheel check for?** Mostly for accurate turns. The robot works out its direction by comparing how far its two wheels have turned, and for that it needs the distance between them. In practice this depends a little on how the tires grip your floor, and a small error adds up at every bend. The robot saves the result, so it checks by itself only once. It uses its own built-in moves as the ruler, so it can't tell if its 20 cm are really 20 cm.
 
-**The screen shows "Wheel check failed".** Make sure the wheels turn freely and don't slip, then try again.
+**The robot looks sad with crossed eyes.** Something went wrong. Push the joystick up to read what. If it says "Wheel check failed", make sure the wheels turn freely and don't slip, then try again.
 
 ## What it can't do
 

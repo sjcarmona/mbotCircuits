@@ -26,9 +26,6 @@ class Sprite:
         assert len(dots) == 256 and all(type(dot) is int and 0 <= dot <= 0xffffff for dot in dots)
         self.content = dots
 
-    def draw_text(self, text):
-        self.content = text
-
     def set_size(self, percent):
         pass
 
@@ -57,8 +54,9 @@ class Robot:
         self.t = self.x = self.y = self.heading = self.driven = 0.0
         self.angle, self.speed, self.wanted = [0.0, 0.0], [0.0, 0.0], [0, 0]
         self.trace = []    # (time, x, y, cm driven, lights on)
-        self.screen = []   # every text and face, in order. A face is (its 256 dots, the words below it).
+        self.screen = []   # every text and face, in order. A face is a tuple of its 256 dots.
         self.sprites = []
+        self.joins = 6.0   # when the Wi-Fi works
         self.lights = False
         self.eyes = 40     # brightness of the lights around the distance sensor
         self.blinks = []   # (time, brightness)
@@ -140,9 +138,7 @@ class Robot:
 
     def _render(self):
         self.wait(0.03)
-        shown = [sprite.content for sprite in self.sprites if sprite.visible]
-        if shown:
-            self.screen.append((tuple(shown[0]), shown[1] if len(shown) > 1 else ""))
+        self.screen += [tuple(sprite.content) for sprite in self.sprites if sprite.visible]
 
     # ---- the program ----
 
@@ -164,6 +160,10 @@ class Robot:
         m.EM_stop = self._stop
         modules["mbuild"].ultrasonic2 = names(get=lambda index: self._read(lambda: self.gap(self)), set_bri=self._eyes, get_bri=lambda which: self._read(lambda: self.eyes))
         modules["time"].sleep = self.wait
+        c.wifi = names(connect=lambda name, password: None)
+        modules["network"].STA_IF = 0
+        modules["network"].WLAN = lambda which: names(active=lambda on: None, scan=lambda: self.wait(1) or [], status=lambda: 1, connect=lambda name, password: None,
+                                                      ifconfig=lambda: ("192.168.1.50" if self.t >= self.joins else "0.0.0.0",))
         source = ROBOT.read_text(encoding="utf-8")
         start = source.index("\nload_wheels()\nload_path()\n")  # the part below starts the Wi-Fi and never ends
         program = {"open": self._open, "address": "192.168.1.50"}
@@ -224,9 +224,9 @@ class Robot:
         self._stop("all")
         return problem
 
-    def face(self, eyes, mouth, words=""):
+    def face(self, eyes, mouth):
         """What the screen list holds for this face."""
-        return tuple(self.program["dots"](eyes, mouth)), words
+        return tuple(self.program["dots"](eyes, mouth))
 
     def speed_between(self, a, b):
         """Average cm per second from a to b cm of driving."""

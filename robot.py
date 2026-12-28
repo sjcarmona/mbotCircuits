@@ -1,5 +1,6 @@
 # mBot2 path receiver. Upload once, then send drawings from the web page.
 # Button B = drive the path (or let the web page start it). Button A = stop. Joystick down = check the wheels again.
+# The screen shows faces. Joystick up = text instead (such as the robot's address), up again = faces.
 import cyberpi, mbot2, mbuild, time, math, gc, network, socket
 
 WIFI_NAME = "your network name"
@@ -32,89 +33,123 @@ PATH_FILE = "path.txt"
 WIFI_FILE = "wifi.txt"
 
 
-# ---- The screen: text, or a face ----
+# ---- The screen: a face, or text after pushing the joystick up ----
 
 # Every face is a yellow circle of 16 by 16 dots with these eyes and mouth. k = black, w = white, r = red.
 EYES = {
     "open": (".kk....kk.", ".kk....kk.", ".kk....kk."),
     "wide": ("kkkk..kkkk", "kwwk..kwwk", "kkkk..kkkk"),
+    "half": ("kkkk..kkkk", ".kk....kk.", ".........."),
+    "wink": (".kk.......", ".kk...kkkk", ".kk......."),
+    "up": ("wkkw..wkkw", "wkkw..wkkw", "wwww..wwww"),
+    "down": ("wwww..wwww", "wkkw..wkkw", "wkkw..wkkw"),
+    "side": ("wwkk..wwkk", "wwkk..wwkk", "wwkk..wwkk"),
+    "listen": (".kk...kk..", ".kk...kk..", ".kk...kk.."),
     "shut": ("..........", "kkkk..kkkk", ".........."),
     "glad": (".kk....kk.", "k..k..k..k", ".........."),
     "lost": ("k.k....k.k", ".k......k.", "k.k....k.k"),
 }
 MOUTHS = {
+    "tongue": ("k........k", ".kkkkkkkk.", "....rrrr..", "....rrrr..", ".....rr..."),
     "smile": ("..........", "k........k", ".kk....kk.", "...kkkk..."),
     "round": ("....kk....", "...k..k...", "...k..k...", "....kk...."),
+    "small": ("..........", "..kkkk....", "..........", ".........."),
     "flat": ("..........", "..kkkkkk..", "..........", ".........."),
     "laugh": ("kkkkkkkkkk", "krrrrrrrrk", ".krrrrrrk.", "..kkkkkk.."),
     "sad": ("..........", "...kkkk...", ".kk....kk.", "k........k"),
 }
-COLORS = {"k": 0x000000, "w": 0xffffff, "r": 0xff0000}
+# This big ear goes on the right of the face when it listens. y = yellow, p = pink, o = brown.
+EAR = (".ppp.", "ppppp", "ppoop", "pooop", "poppp", "pooop", "ppoop", "pppp.", ".pp..")
+COLORS = {"y": 0xffd21f, "p": 0xff9a76, "o": 0x7a2e10, "k": 0x000000, "w": 0xffffff, "r": 0xff0000}
 NOTHING = 0x111111  # the robot leaves dots of this color out
-sprites = None      # the face and the words below it, made when first needed
-face_on = False
-
-
-def show(text):
-    global face_on
-    if face_on:
-        face_on = False
-        for sprite in sprites:
-            sprite.hide()
-        cyberpi.screen.render()
-    cyberpi.display.show_label(text, 16, "center", index=0)
+WAKING = (("shut", "flat"), ("half", "round"), ("half", "flat"), ("open", "smile"))
+verbose = False     # True = text instead of faces
+was_up = False      # was the joystick up when last checked?
+scene = None        # eyes, mouth and text for what the robot is doing now
+shown = None        # what is on the screen: (eyes, mouth), or a text
+sprite = None       # the face, made when first needed
+trouble = ""        # what went wrong in the last drive or wheel check
 
 
 def dots(eyes, mouth):
-    # The 256 dots of a face, row by row
+    # The 256 dots of a face, row by row. With an ear, the face is smaller and further left.
+    ear = eyes == "listen"
+    left, middle, size = (1, 12, 160) if ear else (3, 15, 250)
     rows = {5 + i: row for i, row in enumerate(EYES[eyes])}
     rows.update({9 + i: row for i, row in enumerate(MOUTHS[mouth])})
     picture = []
     for y in range(16):
         for x in range(16):
-            mark = rows[y][x - 3] if y in rows and 3 <= x < 13 else "."
-            if mark in COLORS:
-                picture.append(COLORS[mark])
-            else:
-                picture.append(0xffd21f if (2 * x - 15) ** 2 + (2 * y - 15) ** 2 < 250 else NOTHING)
+            mark = rows[y][x - left] if y in rows and left <= x < left + 10 else "."
+            if ear and x > 10 and 3 <= y < 12 and EAR[y - 3][x - 11] != ".":
+                mark = EAR[y - 3][x - 11]
+            if mark == "." and (2 * x - middle) ** 2 + (2 * y - 15) ** 2 < size:
+                mark = "y"
+            picture.append(COLORS.get(mark, NOTHING))
     return picture
 
 
-def show_face(eyes, mouth, text, words=""):
-    # words go below the face. If the robot cannot draw, it shows the text instead.
-    global sprites, face_on
-    try:
-        if not sprites:
-            sprites = (cyberpi.sprite(), cyberpi.sprite())
-        face, below = sprites
-        if not face_on:
-            cyberpi.display.clear()
-        face_on = True
-        face.draw_pixels(dots(eyes, mouth))
-        face.set_size(600)
-        face.move_to(64, 52 if words else 64)
-        face.show()
-        if words:
-            below.draw_text(words)
-            below.move_to(64, 116)
-            below.show()
-        else:
-            below.hide()
+def show(eyes, mouth, text):
+    global scene
+    scene = (eyes, mouth, text)
+    draw()
+
+
+def draw():
+    global shown, sprite
+    eyes, mouth, text = scene
+    if not verbose:
+        if shown == (eyes, mouth):
+            return
+        try:
+            if not sprite:
+                sprite = cyberpi.sprite()
+            if not isinstance(shown, tuple):
+                cyberpi.display.clear()
+            sprite.draw_pixels(dots(eyes, mouth))
+            sprite.set_size(600)
+            sprite.move_to(64, 64)
+            sprite.show()
+            cyberpi.screen.render()
+            shown = (eyes, mouth)
+            return
+        except Exception:
+            pass  # it cannot draw, so it shows the text
+    if shown == text:
+        return
+    if sprite:
+        sprite.hide()
         cyberpi.screen.render()
-    except Exception:
-        face_on = False
-        show(text)
+    cyberpi.display.show_label(text, 16, "center", index=0)
+    shown = text
+
+
+def check_joystick():
+    # Joystick up switches between faces and text
+    global verbose, was_up
+    up = cyberpi.controller.is_press("up")
+    if up and not was_up:
+        verbose = not verbose
+        draw()
+    was_up = up
+
+
+def pause(seconds):
+    for i in range(int(seconds * 10)):
+        check_joystick()
+        time.sleep(0.1)
 
 
 def happy_face():
-    show_face("open", "smile", "Driving\nA = stop")
+    show("open", "tongue", "Driving\nA = stop")
 
 
 def ready():
+    note = "\n" + trouble if trouble else ""
     if path:
-        show(address + "\nPath ready\nSpeed " + str(pace) + "\nPress B")
+        show("wink", "smile", address + (note or "\nPath ready\nSpeed " + str(pace)) + "\nPress B")
     else:
-        show(address + "\nNo path yet")
+        show("up", "flat", address + (note or "\nNo path yet"))
 
 
 def read_path(link):
@@ -227,8 +262,9 @@ def blink_until_clear():
     while clear < 10:  # clear for one second
         if count % 3 == 0:  # change about three times a second
             set_eyes(100 if count % 6 else 0)
-            show_face("shut" if count % 6 else "wide", "round", "Obstacle\nA = stop")
+            show("shut" if count % 6 else "wide", "round", "Obstacle\nA = stop")
         count = count + 1
+        check_joystick()
         if cyberpi.controller.is_press("a"):
             return False
         clear = clear + 1 if mbuild.ultrasonic2.get(1) > 13 + rate / 5 else 0
@@ -337,7 +373,7 @@ def drive_around(points, at, end, gap):
     if target is None:
         return None
     mbot2.drive_speed(0, 0)
-    show_face("wide", "round", "Obstacle\nA = stop")
+    show("wide", "round", "Obstacle\nA = stop")
     cyberpi.audio.play_tone(400, 0.2)
     before = eye_light()
     for i in range(3):
@@ -346,7 +382,7 @@ def drive_around(points, at, end, gap):
         set_eyes(100)
         time.sleep(0.15)
     set_eyes(before)
-    show_face("open", "flat", "Going around\nA = stop")
+    show("side", "flat", "Going around\nA = stop")
     roll(-10)
     # 1. To the side where the line goes on, or to the other side if that one is not free
     tx, ty = points[target % n]
@@ -456,11 +492,12 @@ def eye_light():
 def wait_for_go():
     # Goes on after button B, a clap or a loud noise. Returns False if button A is pressed.
     mbot2.drive_speed(0, 0)
-    show_face("shut", "flat", "Clap or B\n= go on\nA = stop", "Clap or B")
+    show("listen", "small", "Clap or B\n= go on\nA = stop")
     cyberpi.audio.play_tone(700, 0.2)
     time.sleep(0.5)  # so that it does not hear its own beep
     quiet = noise = cyberpi.get_loudness("maximum")  # 0 to 100
     while not cyberpi.controller.is_press("b") and noise < max(LOUD, min(quiet + 30, 90)):
+        check_joystick()
         if cyberpi.controller.is_press("a"):
             return False
         noise = cyberpi.get_loudness("maximum")
@@ -543,7 +580,7 @@ def measure(move, amount):
 def check_wheels():
     # Drives 20 cm and back, then spins once, ending where it began.
     # This shows how many cm one degree of each wheel is worth.
-    show("Wheel check")
+    show("down", "flat", "Wheel check")
     go = measure(mbot2.straight, 20)
     back = measure(mbot2.straight, -20)
     turn1 = measure(mbot2.turn, 180)
@@ -724,9 +761,10 @@ def drive_path():
 def count_down():
     # Returns False if button A is pressed
     for n in (3, 2, 1):
-        show("Starting in " + str(n) + "\nA = cancel")
+        show("wide", "laugh", "Starting in " + str(n) + "\nA = cancel")
         cyberpi.audio.play_tone(600, 0.1)
         for i in range(10):
+            check_joystick()
             if cyberpi.controller.is_press("a"):
                 return False
             time.sleep(0.1)
@@ -734,26 +772,39 @@ def count_down():
 
 
 def run_path(wait=2):
+    global trouble
+    trouble = ""
     happy_face()
-    time.sleep(wait)  # time to take your hand away
+    pause(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
     if lights:
         set_lights(False)
     if not problem:
-        show_face("glad", "laugh", "Done")
+        show("glad", "laugh", "Done")
     elif problem == "Stopped":
-        show_face("open", "flat", problem)
+        show("open", "flat", problem)
     else:
-        show_face("lost", "sad", problem)
-        time.sleep(2)
-        show(problem)
-    time.sleep(2)
+        trouble = problem  # joystick up shows it afterwards too
+        show("lost", "sad", problem)
+        pause(2)
+    pause(2)
+
+
+def check_again():
+    global trouble
+    if check_wheels():
+        trouble = ""
+        show("glad", "smile", "Wheels OK")
+    else:
+        trouble = "Wheel check\nfailed"
+        show("lost", "sad", trouble)
+    pause(2)
 
 
 def answer(client, may_start):
     # Returns True if the robot should start by itself
-    global path, laps, smooth, pace, look_cm, watch, actions, around
+    global path, laps, smooth, pace, look_cm, watch, actions, around, trouble
     start = False
     client.settimeout(2)
     request = b""
@@ -770,6 +821,7 @@ def answer(client, may_start):
         try:
             path, laps, smooth, pace, look_cm, watch, actions, around = read_path(link)
             save_path(link)
+            trouble = ""
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
             code = start_code(link)
             if code and code not in started:
@@ -801,8 +853,11 @@ def load_wifi():
                 saved = f.read()
         except OSError:
             pass  # they still work from the program
-        show("Wi-Fi saved" if saved == details else "Wi-Fi not saved")
-        time.sleep(2)
+        if saved == details:
+            show("glad", "smile", "Wi-Fi saved")
+        else:
+            show("open", "sad", "Wi-Fi not saved")
+        pause(2)
         return True
     try:
         with open(WIFI_FILE) as f:
@@ -815,12 +870,11 @@ def load_wifi():
 def connect():
     # Joins the Wi-Fi and returns the robot's address.
     # Every 15 seconds it tries again, switching between two ways to connect.
-    # Joystick down shows or hides the details.
+    # The face wakes up. From the second try on, it also looks sad for a moment.
     gc.collect()
     wlan = network.WLAN(network.STA_IF)
-    details = False
     tries = 0
-    show("Connecting")
+    show("shut", "flat", "Connecting")
     while True:
         tries = tries + 1
         note = "not found"  # is the network in range?
@@ -845,18 +899,14 @@ def connect():
             address = wlan.ifconfig()[0]
             if address != "0.0.0.0":
                 return address
-            if details:
-                show("Try " + str(tries) + ": " + str(second) + "\n" + WIFI_NAME + "\nCode " + str(wlan.status()) + "\n" + note[:15] + ("\nB = last path" if path else ""))
-            else:
-                show("Connecting")
+            eyes, mouth = WAKING[second % 4]
+            if tries > 1 and second % 4 == 3:
+                eyes, mouth = "open", "sad"
+            show(eyes, mouth, "Try " + str(tries) + ": " + str(second) + "\n" + WIFI_NAME + "\nCode " + str(wlan.status()) + "\n" + note[:15] + ("\nB = last path" if path else ""))
             for i in range(10):
                 if path and cyberpi.controller.is_press("b"):
                     run_path()  # the saved path needs no Wi-Fi
-                if cyberpi.controller.is_press("down"):
-                    details = not details
-                    while cyberpi.controller.is_press("down"):
-                        time.sleep(0.05)
-                    break
+                check_joystick()
                 time.sleep(0.1)
 
 
@@ -864,13 +914,12 @@ load_wheels()
 load_path()
 if not load_wifi():
     while True:
-        show("No Wi-Fi saved" + ("\nB = last path" if path else ""))
+        show("open", "sad", "No Wi-Fi saved" + ("\nB = last path" if path else ""))
         while not (path and cyberpi.controller.is_press("b")):
+            check_joystick()
             time.sleep(0.1)
         run_path()  # the saved path needs no Wi-Fi
 address = connect()
-while cyberpi.controller.is_press("down"):
-    time.sleep(0.05)  # so that it does not start a wheel check
 
 server = socket.socket()
 server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -882,14 +931,14 @@ may_start = False  # a path that was sent while driving must not start by itself
 
 while True:
     start = False
+    check_joystick()
     if path and cyberpi.controller.is_press("b"):
         run_path()
         may_start = False
         ready()
     if cyberpi.controller.is_press("down"):
         time.sleep(1)  # time to take your hand away
-        show("Wheels OK" if check_wheels() else "Wheel check\nfailed")
-        time.sleep(2)
+        check_again()
         may_start = False
         ready()
     try:

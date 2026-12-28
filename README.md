@@ -4,7 +4,7 @@
 
 **You draw a road. The robot drives it.**
 
-[Watch the video](https://sjcarmona.github.io/mbotCircuits/drawing-to-robot-for-kids.mp4) (under 2 minutes, with sound).
+[Watch the video](https://sjcarmona.github.io/mbotCircuits/drawing-to-robot-for-kids.mp4) (2 minutes, with sound).
 
 **What you need:** a [Makeblock mBot2](https://www.makeblock.com/products/buy-mbot2?ref=eshqhuzy&utm_medium=null&utm_source=influencer) robot (referral link), paper, a thick, dark pen and a phone.
 

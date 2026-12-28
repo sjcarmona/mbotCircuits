@@ -720,11 +720,12 @@ function along(track, p, n = track.length) {
 }
 
 // Link that hands the path to the robot over the home Wi-Fi (read by robot.py)
+// watch: 0 = ignore obstacles, 1 = stop and wait, 2 = drive around them (older robot programs then stop and wait)
 function robotLink(address, r, laps, closed, smooth, speed, look, watch, actions, tap) {
   const host = address.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return null;
   const moves = r.last ? [...r.moves, [r.last, 0]] : r.moves;
-  return `http://${host}/path?m=${moves.map(m => m.join(',')).join(';')}&l=${closed ? laps : 1}&s=${smooth ? 1 : 0}&v=${speed}&k=${look}&o=${watch ? 1 : 0}${actions.length ? `&a=${actions.map(a => `${a.cm},${a.letter}`).join(';')}` : ''}${tap ? `&go=1&n=${tap}` : ''}`;
+  return `http://${host}/path?m=${moves.map(m => m.join(',')).join(';')}&l=${closed ? laps : 1}&s=${smooth ? 1 : 0}&v=${speed}&k=${look}&o=${watch ? 1 : 0}${watch === 2 && smooth ? '&d=1' : ''}${actions.length ? `&a=${actions.map(a => `${a.cm},${a.letter}`).join(';')}` : ''}${tap ? `&go=1&n=${tap}` : ''}`;
 }
 
 // ---------- A pretend photo, for the example and for tests ----------

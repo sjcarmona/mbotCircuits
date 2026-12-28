@@ -18,6 +18,9 @@ pace = SPEED    # driving speed, chosen on the web page
 look_cm = LOOK  # smoothness, chosen on the web page: how many cm to aim ahead
 started = []    # automatic starts already done, so that reloading a web page does not repeat one
 watch = False   # stop for obstacles, chosen on the web page
+around = False  # drive around them instead of waiting, only with smooth driving
+spot = [0.0, 0.0, 0.0]  # where the robot is in smooth driving: x, y in cm, and heading
+seen = (0, 0)   # the wheel angles when spot was last worked out
 actions = []    # (cm along the path, letter), from the symbols drawn next to the line
 due = []        # the actions still to come in this drive
 rate = SPEED    # the speed right now: pace, changed by the batteries and resistors so far
@@ -29,8 +32,82 @@ PATH_FILE = "path.txt"
 WIFI_FILE = "wifi.txt"
 
 
+# ---- The screen: text, or a face ----
+
+# Every face is a yellow circle of 16 by 16 dots with these eyes and mouth. k = black, w = white, r = red.
+EYES = {
+    "open": (".kk....kk.", ".kk....kk.", ".kk....kk."),
+    "wide": ("kkkk..kkkk", "kwwk..kwwk", "kkkk..kkkk"),
+    "shut": ("..........", "kkkk..kkkk", ".........."),
+    "glad": (".kk....kk.", "k..k..k..k", ".........."),
+    "lost": ("k.k....k.k", ".k......k.", "k.k....k.k"),
+}
+MOUTHS = {
+    "smile": ("..........", "k........k", ".kk....kk.", "...kkkk..."),
+    "round": ("....kk....", "...k..k...", "...k..k...", "....kk...."),
+    "flat": ("..........", "..kkkkkk..", "..........", ".........."),
+    "laugh": ("kkkkkkkkkk", "krrrrrrrrk", ".krrrrrrk.", "..kkkkkk.."),
+    "sad": ("..........", "...kkkk...", ".kk....kk.", "k........k"),
+}
+COLORS = {"k": 0x000000, "w": 0xffffff, "r": 0xff0000}
+NOTHING = 0x111111  # the robot leaves dots of this color out
+sprites = None      # the face and the words below it, made when first needed
+face_on = False
+
+
 def show(text):
+    global face_on
+    if face_on:
+        face_on = False
+        for sprite in sprites:
+            sprite.hide()
+        cyberpi.screen.render()
     cyberpi.display.show_label(text, 16, "center", index=0)
+
+
+def dots(eyes, mouth):
+    # The 256 dots of a face, row by row
+    rows = {5 + i: row for i, row in enumerate(EYES[eyes])}
+    rows.update({9 + i: row for i, row in enumerate(MOUTHS[mouth])})
+    picture = []
+    for y in range(16):
+        for x in range(16):
+            mark = rows[y][x - 3] if y in rows and 3 <= x < 13 else "."
+            if mark in COLORS:
+                picture.append(COLORS[mark])
+            else:
+                picture.append(0xffd21f if (2 * x - 15) ** 2 + (2 * y - 15) ** 2 < 250 else NOTHING)
+    return picture
+
+
+def show_face(eyes, mouth, text, words=""):
+    # words go below the face. If the robot cannot draw, it shows the text instead.
+    global sprites, face_on
+    try:
+        if not sprites:
+            sprites = (cyberpi.sprite(), cyberpi.sprite())
+        face, below = sprites
+        if not face_on:
+            cyberpi.display.clear()
+        face_on = True
+        face.draw_pixels(dots(eyes, mouth))
+        face.set_size(600)
+        face.move_to(64, 52 if words else 64)
+        face.show()
+        if words:
+            below.draw_text(words)
+            below.move_to(64, 116)
+            below.show()
+        else:
+            below.hide()
+        cyberpi.screen.render()
+    except Exception:
+        face_on = False
+        show(text)
+
+
+def happy_face():
+    show_face("open", "smile", "Driving\nA = stop")
 
 
 def ready():
@@ -43,7 +120,7 @@ def ready():
 def read_path(link):
     # The link looks like /path?m=0,25.2;89,38.5;90,0&l=2&s=1&v=30&k=8&o=1&a=20,b;55.5,w
     # m = moves, l = laps, s = 1 for smooth driving, v = speed, k = smoothness,
-    # o = 1 to stop for obstacles, a = symbols: cm along the path, and b, r, f or w (see do_actions)
+    # o = 1 to stop for obstacles, d = 1 to drive around them, a = symbols: cm along the path, and b, r, f or w (see do_actions)
     # It may also end in &go=1&n=123 to start by itself (see start_code)
     # Raises an error if anything is missing, unknown or out of range, so that a broken link never drives the robot
     parts = {}
@@ -67,7 +144,7 @@ def read_path(link):
     if len(symbols) > MOST:
         raise ValueError("too many symbols")
     return (moves, whole(parts["l"], 1, 10), whole(parts.get("s", "0"), 0, 1) == 1, whole(parts.get("v", SPEED), 10, 100),
-            whole(parts.get("k", LOOK), 3, 20), whole(parts.get("o", "0"), 0, 1) == 1, symbols)
+            whole(parts.get("k", LOOK), 3, 20), whole(parts.get("o", "0"), 0, 1) == 1, symbols, whole(parts.get("d", "0"), 0, 1) == 1)
 
 
 def number(text, low, high):
@@ -104,11 +181,11 @@ def save_path(link):
 
 def load_path():
     # The last path received, so that it survives switching off
-    global path, laps, smooth, pace, look_cm, watch, actions
+    global path, laps, smooth, pace, look_cm, watch, actions, around
     try:
         with open(PATH_FILE) as f:
             link = f.read()
-        path, laps, smooth, pace, look_cm, watch, actions = read_path(link)
+        path, laps, smooth, pace, look_cm, watch, actions, around = read_path(link)
         started.append(start_code(link))
     except (OSError, ValueError, KeyError, IndexError):
         pass  # nothing saved yet
@@ -136,18 +213,182 @@ def on_path(points, at, end, x, y):
 
 
 def wait_until_clear():
-    # Returns False if button A is pressed
+    # Blinks the eyes until the way is clear. Returns False if button A is pressed.
     mbot2.drive_speed(0, 0)
-    show("Obstacle\nA = stop")
+    before = eye_light()
+    clear = blink_until_clear()
+    set_eyes(before)
+    return clear
+
+
+def blink_until_clear():
     cyberpi.audio.play_tone(400, 0.2)
-    clear = 0
+    clear = count = 0
     while clear < 10:  # clear for one second
+        if count % 3 == 0:  # change about three times a second
+            set_eyes(100 if count % 6 else 0)
+            show_face("shut" if count % 6 else "wide", "round", "Obstacle\nA = stop")
+        count = count + 1
         if cyberpi.controller.is_press("a"):
             return False
         clear = clear + 1 if mbuild.ultrasonic2.get(1) > 13 + rate / 5 else 0
         time.sleep(0.1)
-    show("Driving\nA = stop")
+    happy_face()
     return True
+
+
+# ---- Driving around an obstacle: back 10 cm, turn 90 degrees, go past it and back to the line ----
+
+class GiveUp(Exception):
+    pass
+
+
+def where_am_i():
+    # Works out the new place from how far each wheel turned
+    global seen
+    left_cm, right_cm, width = wheels
+    now = wheel_angles()
+    dl = (now[0] - seen[0]) * left_cm
+    dr = (now[1] - seen[1]) * right_cm
+    seen = now
+    turned = (dl - dr) / width
+    spot[0] = spot[0] + math.cos(spot[2] + turned / 2) * (dl + dr) / 2
+    spot[1] = spot[1] + math.sin(spot[2] + turned / 2) * (dl + dr) / 2
+    spot[2] = spot[2] + turned
+
+
+def face_to(direction):
+    # Turns on the spot, the short way
+    if cyberpi.controller.is_press("a"):
+        raise GiveUp("Stopped")
+    degrees = int(round((math.degrees(direction - spot[2]) + 180) % 360 - 180))
+    if degrees:
+        mbot2.turn(degrees, SPEED)
+        time.sleep(0.3)
+    where_am_i()
+
+
+def roll(cm):
+    # Drives straight, or back if cm is negative. Returns False if something is in the way.
+    x, y, heading = spot
+    way = 1 if cm > 0 else -1
+    count = 0
+    free = True
+    while free:
+        if cyberpi.controller.is_press("a"):
+            mbot2.EM_stop("all")
+            raise GiveUp("Stopped")
+        where_am_i()
+        to_go = abs(cm) - way * ((spot[0] - x) * math.cos(heading) + (spot[1] - y) * math.sin(heading))
+        if to_go < 0.3:
+            break
+        count = count + 1
+        if way > 0 and count % 4 == 0 and mbuild.ultrasonic2.get(1) < 10:
+            free = False
+        speed = way * max(10, min(SPEED, to_go * 5))
+        fix = limit(math.degrees(spot[2] - heading) * 0.5, 5)  # keeps it straight
+        mbot2.drive_speed(int(speed - fix), -int(speed + fix))
+        time.sleep(0.01)
+    mbot2.EM_stop("all")
+    where_am_i()
+    return free
+
+
+def way_back(points, at, end, x, y):
+    # The first place on the path that is well past the obstacle at x, y, or None if the path ends before that
+    n = len(points) - 1
+    nearest = best = None
+    far = 0
+    i = at
+    while i < end and far < 150:
+        p = points[i % n]
+        q = points[(i + 1) % n] if i + 1 < end else points[n]
+        d = math.sqrt((p[0] - x) ** 2 + (p[1] - y) ** 2)
+        if far < 50 and (best is None or d < best):
+            best = d
+            nearest = i
+        elif d > 30 and i > nearest:
+            return i
+        far = far + math.sqrt((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2)
+        i = i + 1
+    return None
+
+
+def far_enough(ahead, thing, tx, ty):
+    # How many cm to drive on, until the straight way from there to tx, ty stays 25 cm away from the obstacle
+    for cm in range(0, 120, 5):
+        x = spot[0] + math.cos(ahead) * cm
+        y = spot[1] + math.sin(ahead) * cm
+        size = (tx - x) ** 2 + (ty - y) ** 2
+        part = ((thing[0] - x) * (tx - x) + (thing[1] - y) * (ty - y)) / size if size else 0
+        part = max(0, min(1, part))
+        if (x + (tx - x) * part - thing[0]) ** 2 + (y + (ty - y) * part - thing[1]) ** 2 > 25 ** 2:
+            return cm
+    return 120
+
+
+def drive_around(points, at, end, gap):
+    # Returns the place on the path where it goes on, or None if it has to wait here instead
+    x, y, ahead = spot
+    n = len(points) - 1
+    far = gap + NOSE + 7  # to the middle of the obstacle, which is probably about 14 cm thick
+    thing = (x + math.cos(ahead) * far, y + math.sin(ahead) * far)
+    target = way_back(points, at, end, thing[0], thing[1])
+    if target is None:
+        return None
+    mbot2.drive_speed(0, 0)
+    show_face("wide", "round", "Obstacle\nA = stop")
+    cyberpi.audio.play_tone(400, 0.2)
+    before = eye_light()
+    for i in range(3):
+        set_eyes(0)
+        time.sleep(0.15)
+        set_eyes(100)
+        time.sleep(0.15)
+    set_eyes(before)
+    show_face("open", "flat", "Going around\nA = stop")
+    roll(-10)
+    # 1. To the side where the line goes on, or to the other side if that one is not free
+    tx, ty = points[target % n]
+    side = 1 if (ty - y) * math.cos(ahead) - (tx - x) * math.sin(ahead) >= -1 else -1
+    for turn in (side, -side):
+        face_to(ahead + turn * math.pi / 2)
+        if mbuild.ultrasonic2.get(1) > 40:
+            break
+    else:
+        face_to(ahead)
+        roll(10)
+        return None
+    # 2. Sideways until the way ahead is free
+    for step in (25, 15, 15, 15):
+        if not roll(step):
+            raise GiveUp("No way\naround it")
+        face_to(ahead)
+        past = far_enough(ahead, thing, tx, ty)
+        if mbuild.ultrasonic2.get(1) > past + 15:
+            break
+        face_to(ahead + turn * math.pi / 2)
+    else:
+        raise GiveUp("No way\naround it")
+    # 3. Past the obstacle, and further if it is still between the robot and the line
+    for more in range(4):
+        if past and not roll(past):
+            raise GiveUp("No way\naround it")
+        far = math.sqrt((tx - spot[0]) ** 2 + (ty - spot[1]) ** 2)
+        face_to(math.atan2(ty - spot[1], tx - spot[0]))
+        if mbuild.ultrasonic2.get(1) > far:
+            break
+        face_to(ahead)
+        past = 15
+    else:
+        raise GiveUp("No way\naround it")
+    # 4. Back to the line
+    if not roll(far):
+        raise GiveUp("No way\naround it")
+    q = points[(target + 1) % n] if target + 1 < end else points[n]
+    face_to(math.atan2(q[1] - ty, q[0] - tx))
+    happy_face()
+    return target
 
 
 # ---- Symbols: b = bulb, r = resistor, f = battery, w = switch ----
@@ -193,16 +434,29 @@ def set_lights(on):
         cyberpi.led.on(255, 180, 0)
     else:
         cyberpi.led.on(0, 0, 0)
+    set_eyes(100 if on else 0)
+
+
+def set_eyes(brightness):
+    # The blue lights around the distance sensor, from 0 to 100
     try:
-        mbuild.ultrasonic2.set_bri(100 if on else 0, "all")
+        mbuild.ultrasonic2.set_bri(brightness, "all")
     except Exception:
-        pass  # without them, the lights on top still work
+        pass  # everything else works without them
+
+
+def eye_light():
+    # How bright they are now
+    try:
+        return max(0, min(100, int(mbuild.ultrasonic2.get_bri(1))))
+    except Exception:
+        return 100 if lights or not actions else 0
 
 
 def wait_for_go():
     # Goes on after button B, a clap or a loud noise. Returns False if button A is pressed.
     mbot2.drive_speed(0, 0)
-    show("Clap or B\n= go on\nA = stop")
+    show_face("shut", "flat", "Clap or B\n= go on\nA = stop", "Clap or B")
     cyberpi.audio.play_tone(700, 0.2)
     time.sleep(0.5)  # so that it does not hear its own beep
     quiet = noise = cyberpi.get_loudness("maximum")  # 0 to 100
@@ -212,7 +466,7 @@ def wait_for_go():
         noise = cyberpi.get_loudness("maximum")
         quiet = min(quiet, noise)
         time.sleep(0.05)
-    show("Driving\nA = stop")
+    happy_face()
     return True
 
 
@@ -232,7 +486,7 @@ def drive_with_stops():
             if cm:
                 before = wheel_angles()
                 if not drive_straight(cm, done):
-                    return
+                    return "Stopped"
                 done = done + cm
                 time.sleep(0.2)
                 after = wheel_angles()
@@ -240,7 +494,8 @@ def drive_with_stops():
                 right = (after[1] - before[1]) * wheels[1]
                 left_over = left_over - math.degrees((left - right) / wheels[2])
             if cyberpi.controller.is_press("a"):
-                return
+                return "Stopped"
+    return None
 
 
 def drive_straight(cm, done):
@@ -353,28 +608,23 @@ def limit(value, top):
 
 
 def drive_smooth():
+    global seen
     points, corners, step = make_points()
-    left_cm, right_cm, width = wheels
+    width = wheels[2]
     n = len(points) - 1
     end = n * laps
     lap_cm = sum([cm for turn, cm in path])
     corners = [c + n * lap for lap in range(laps) for c in corners] + [end]
-    x = y = heading = 0.0
+    spot[:] = [0.0, 0.0, 0.0]
     at = 0          # how far along the points the robot is
     corner = 0      # the next corner (or the end)
     count = 0
-    old_left, old_right = wheel_angles()
+    seen = wheel_angles()
 
     while not cyberpi.controller.is_press("a"):
-        # 1. Where am I? Work it out from how far each wheel turned.
-        new_left, new_right = wheel_angles()
-        dl = (new_left - old_left) * left_cm
-        dr = (new_right - old_right) * right_cm
-        old_left, old_right = new_left, new_right
-        turned = (dl - dr) / width
-        x = x + math.cos(heading + turned / 2) * (dl + dr) / 2
-        y = y + math.sin(heading + turned / 2) * (dl + dr) / 2
-        heading = heading + turned
+        # 1. Where am I?
+        where_am_i()
+        x, y, heading = spot
 
         # 2. Which point am I nearest to? Never look past the next corner.
         look = max(look_cm, rate / 7)
@@ -427,8 +677,18 @@ def drive_smooth():
                 gap = look_ahead()
                 if gap is not None:
                     far = gap + NOSE
-                    if on_path(points, at, end, x + math.cos(heading) * far, y + math.sin(heading) * far) and not wait_until_clear():
-                        return "Stopped"
+                    if on_path(points, at, end, x + math.cos(heading) * far, y + math.sin(heading) * far):
+                        try:
+                            further = drive_around(points, at, end, gap) if around else None
+                        except GiveUp as problem:
+                            return problem.args[0]
+                        if further is not None:
+                            at = further
+                            while corners[corner] < at:
+                                corner = corner + 1
+                            continue
+                        if not wait_until_clear():
+                            return "Stopped"
             bend = side * width / (forward ** 2 + side ** 2)
             left = speed * (1 + bend)
             right = speed * (1 - bend)
@@ -444,21 +704,21 @@ def drive_smooth():
     mbot2.EM_stop("all")
     if path[-1][1] == 0 or laps > 1:  # a closed circuit: face the start direction
         time.sleep(0.3)
-        new_left, new_right = wheel_angles()
-        heading = heading + ((new_left - old_left) * left_cm - (new_right - old_right) * right_cm) / width
-        off = math.degrees(heading) % 360
+        where_am_i()
+        off = math.degrees(spot[2]) % 360
         mbot2.turn(int(360.5 - off) if off > 180 else -int(off + 0.5), SPEED)
     return None
 
 
 def drive_path():
-    if not wheels and not check_wheels():
-        return "Wheel check\nfailed"
+    if not wheels:
+        if not check_wheels():
+            return "Wheel check\nfailed"
+        happy_face()
     start_actions()
     if smooth:
         return drive_smooth()
-    drive_with_stops()
-    return None
+    return drive_with_stops()
 
 
 def count_down():
@@ -474,20 +734,26 @@ def count_down():
 
 
 def run_path(wait=2):
-    show("Driving\nA = stop")
+    happy_face()
     time.sleep(wait)  # time to take your hand away
     problem = drive_path()
     mbot2.EM_stop("all")
     if lights:
         set_lights(False)
-    if problem:
-        show(problem)
+    if not problem:
+        show_face("glad", "laugh", "Done")
+    elif problem == "Stopped":
+        show_face("open", "flat", problem)
+    else:
+        show_face("lost", "sad", problem)
         time.sleep(2)
+        show(problem)
+    time.sleep(2)
 
 
 def answer(client, may_start):
     # Returns True if the robot should start by itself
-    global path, laps, smooth, pace, look_cm, watch, actions
+    global path, laps, smooth, pace, look_cm, watch, actions, around
     start = False
     client.settimeout(2)
     request = b""
@@ -502,7 +768,7 @@ def answer(client, may_start):
         link = "/path?"  # too long to read completely, so it is refused below
     if link.startswith("/path?"):
         try:
-            path, laps, smooth, pace, look_cm, watch, actions = read_path(link)
+            path, laps, smooth, pace, look_cm, watch, actions, around = read_path(link)
             save_path(link)
             text = "Path received!</h1><p>Put the robot at the start, pointing along the arrow, and press B."
             code = start_code(link)

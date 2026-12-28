@@ -49,8 +49,10 @@ test('scale makes the path larger', () => {
 });
 
 test('makes links that the robot understands', () => {
-  const r = { moves: [[0, 10], [90, 5.5]], last: -90 }, link = (address, tap) => R.robotLink(address, r, 3, true, true, 30, 8, true, [{ cm: 4, letter: 'b' }], tap);
+  const r = { moves: [[0, 10], [90, 5.5]], last: -90 }, link = (address, tap, watch = 1, smooth = true) => R.robotLink(address, r, 3, true, smooth, 30, 8, watch, [{ cm: 4, letter: 'b' }], tap);
   assert.equal(link('192.168.1.50', 0), 'http://192.168.1.50/path?m=0,10;90,5.5;-90,0&l=3&s=1&v=30&k=8&o=1&a=4,b');
+  assert.ok(link('robot', 0, 0).includes('&o=0&a=')); assert.ok(link('robot', 0, 2).includes('&o=1&d=1&a='));
+  assert.ok(link('robot', 0, 2, false).includes('&o=1&a='), 'driving with stops cannot go around');
   assert.ok(link('http://192.168.1.50/', 7).endsWith('&a=4,b&go=1&n=7'));
   for (const bad of ['', 'my robot', '1.2.3.4?x', 'a&b']) assert.equal(link(bad, 0), null, bad);
 });

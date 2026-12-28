@@ -76,7 +76,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 <label for="symbols">Symbols in photos<select id="symbols"><option value="1">Recognize</option><option value="0">Ignore</option></select><small>Choose Ignore if your drawing has none. The start arrow still works</small></label>
 <label for="style">Driving<select id="style"><option value="smooth">Smooth</option><option value="stops">With stops</option></select><small>Smooth and Speed need the latest robot program</small></label>
 <label for="smoothness">Smoothness<select id="smoothness"><option value="5">Low</option><option value="8" selected>Medium</option><option value="12">High</option></select><small>Higher makes wider curves but cuts corners more. Send again after changing it.</small></label>
-<label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="0">Ignore</option></select><small>The robot only sees what is straight ahead. Choose Ignore if it stops for walls. Needs the latest robot program</small></label>
+<label for="obstacle">Obstacles<select id="obstacle"><option value="1">Stop and wait</option><option value="2">Drive around</option><option value="0">Ignore</option></select><small id="obstacleHint"></small></label>
 <label for="laps">Laps<input id="laps" type="number" min="1" max="10" value="1"><small>For closed circuits, or there and back</small></label>
 <label for="end">End of the line<select id="end"><option value="0">Stop and wait</option><option value="1">Turn and drive back</option></select><small>For open paths. The way back ends at the start</small></label>
 </div>
@@ -98,7 +98,7 @@ ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:6px}
 </div></details>
 </main>
 <!-- Raise the number when a file changes, or browsers may keep the old one -->
-<script src="reader.js?v=14"></script>
+<script src="reader.js?v=15"></script>
 <script src="draw.js?v=4"></script>
 <script src="examples.js?v=1"></script>
 <script src="testdrive.js?v=1"></script>
@@ -275,6 +275,7 @@ function plan() {
     return drawPath();
   }
   const smooth = $('style').value === 'smooth'; $('smoothness').disabled = !smooth;
+  $('obstacleHint').textContent = $('obstacle').value !== '2' ? 'The robot only sees what is straight ahead. Choose Ignore if it stops for walls' : smooth ? 'It backs up 10 cm, turns 90 degrees and drives around things up to about 20 cm wide. Leave free space beside the line. Needs the latest robot program' : 'Driving around needs Smooth driving. With stops, the robot waits';
   $('end').disabled = t.closed; $('laps').disabled = !t.closed && !goesBack();
   const o = { closed: t.closed, start: S.start, reverse: S.reverse, scale, back: goesBack() };
   const stops = R.makeMoves(t.line, { ...o, tol });
@@ -293,7 +294,7 @@ function plan() {
 }
 function link() {
   const auto = $('begin').value === '1';
-  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed || goesBack(), $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), $('obstacle').value === '1', findActions(), auto ? Date.now() : 0) : null;
+  const a = $('addr').value.trim(), l = a && S.moves ? R.robotLink(a, S.moves, Math.round(num('laps', 1, 10, 1)), S.traced.closed || goesBack(), $('style').value === 'smooth', num('speed', 10, 100, 30), num('smoothness', 3, 20, 8), +$('obstacle').value, findActions(), auto ? Date.now() : 0) : null;
   $('send').textContent = auto ? 'Send and start' : 'Send to robot';
   // A new number at each tap, so that reloading the robot's page does not start it again
   if (l) $('send').href = l; else $('send').removeAttribute('href');

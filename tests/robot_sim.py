@@ -15,18 +15,53 @@ WIDTH = 11.6           # cm between the wheels
 CALL = 0.008           # seconds for one call to the robot
 
 
-class Robot:
-    """loud(t), press(button, t) and gap(robot) say what the robot hears, feels and sees at time t."""
+class Sprite:
+    """Only what the robot's own programs also use."""
 
-    def __init__(self, loud=None, press=None, gap=None):
+    def __init__(self, robot):
+        self.content, self.visible = "", True
+        robot.sprites.append(self)
+
+    def draw_pixels(self, dots):
+        assert len(dots) == 256 and all(type(dot) is int and 0 <= dot <= 0xffffff for dot in dots)
+        self.content = dots
+
+    def draw_text(self, text):
+        self.content = text
+
+    def set_size(self, percent):
+        pass
+
+    def move_to(self, x, y):
+        assert 0 <= x < 128 and 0 <= y < 128
+
+    def show(self):
+        self.visible = True
+
+    def hide(self):
+        self.visible = False
+
+
+class Robot:
+    """loud(t), press(button, t) and gap(robot) say what the robot hears, feels and sees at time t.
+
+    things are round obstacles that stand on the floor: (x, y, radius) in cm. closest is how near the
+    robot's body came to one of them. Below 0 it bumped into it.
+    """
+
+    def __init__(self, loud=None, press=None, gap=None, things=()):
         self.loud = loud or (lambda t: 10)
         self.press = press or (lambda button, t: False)
-        self.gap = gap or (lambda robot: 300)
+        self.gap = gap or Robot._see
+        self.things, self.closest = things, 999.0
         self.t = self.x = self.y = self.heading = self.driven = 0.0
         self.angle, self.speed, self.wanted = [0.0, 0.0], [0.0, 0.0], [0, 0]
         self.trace = []    # (time, x, y, cm driven, lights on)
-        self.screen = []
+        self.screen = []   # every text and face, in order. A face is (its 256 dots, the words below it).
+        self.sprites = []
         self.lights = False
+        self.eyes = 40     # brightness of the lights around the distance sensor
+        self.blinks = []   # (time, brightness)
         self.program = self._load()
 
     # ---- the world ----
@@ -41,6 +76,23 @@ class Robot:
             self._roll(self.speed[0] / 60 * CIRCUMFERENCE * dt, -self.speed[1] / 60 * CIRCUMFERENCE * dt)
             self.t += dt
         self.trace.append((self.t, self.x, self.y, self.driven, self.lights))
+        for x, y, radius in self.things:
+            along = (x - self.x) * math.cos(self.heading) + (y - self.y) * math.sin(self.heading)
+            across = (y - self.y) * math.cos(self.heading) - (x - self.x) * math.sin(self.heading)
+            away = math.hypot(max(-9 - along, 0, along - 9), max(abs(across) - 8, 0))  # the body is 18 by 16 cm
+            self.closest = min(self.closest, away - radius)
+
+    def _see(self):  # the sensor looks ahead, 15 degrees to each side
+        gaps = [300]
+        for degrees in range(-15, 16, 3):
+            a = self.heading + math.radians(degrees)
+            x, y = self.x + 9 * math.cos(self.heading), self.y + 9 * math.sin(self.heading)
+            for tx, ty, radius in self.things:
+                along = (tx - x) * math.cos(a) + (ty - y) * math.sin(a)
+                across = (ty - y) * math.cos(a) - (tx - x) * math.sin(a)
+                if along > 0 and abs(across) < radius:
+                    gaps.append(max(3, along - math.sqrt(radius ** 2 - across ** 2)))
+        return min(gaps)
 
     def _roll(self, left, right):
         turn = (left - right) / WIDTH
@@ -76,6 +128,22 @@ class Robot:
     def _light(self, r, g, b):
         self.lights = r + g + b > 0
 
+    def _eyes(self, brightness, which):
+        assert 0 <= brightness <= 100 and which == "all"
+        self.wait(CALL)
+        self.eyes = brightness
+        self.blinks.append((self.t, brightness))
+
+    def _label(self, text, *more, **others):
+        assert not any(sprite.visible for sprite in self.sprites), "a face is in the way of the text"
+        self.screen.append(text)
+
+    def _render(self):
+        self.wait(0.03)
+        shown = [sprite.content for sprite in self.sprites if sprite.visible]
+        if shown:
+            self.screen.append((tuple(shown[0]), shown[1] if len(shown) > 1 else ""))
+
     # ---- the program ----
 
     def _load(self):
@@ -85,14 +153,16 @@ class Robot:
         c.get_loudness = lambda mode: self._read(lambda: self.loud(self.t))
         c.led = names(on=self._light)
         c.audio = names(play_tone=lambda tone, seconds: self.wait(seconds))
-        c.display = names(show_label=lambda text, *more, **others: self.screen.append(text))
+        c.display = names(show_label=self._label, clear=lambda: None)
+        c.sprite = lambda: Sprite(self)
+        c.screen = names(render=self._render)
         c.controller = names(is_press=lambda button: self._read(lambda: self.press(button, self.t)))
         m.straight = lambda cm, rpm: self._move(cm, cm)
         m.turn = self._turn
         m.EM_get_angle = lambda port: self._read(lambda: int(self.angle[port - 1]))
         m.drive_speed = self._drive
         m.EM_stop = self._stop
-        modules["mbuild"].ultrasonic2 = names(get=lambda index: self._read(lambda: self.gap(self)), set_bri=lambda value, which: None)
+        modules["mbuild"].ultrasonic2 = names(get=lambda index: self._read(lambda: self.gap(self)), set_bri=self._eyes, get_bri=lambda which: self._read(lambda: self.eyes))
         modules["time"].sleep = self.wait
         source = ROBOT.read_text(encoding="utf-8")
         start = source.index("\nload_wheels()\nload_path()\n")  # the part below starts the Wi-Fi and never ends
@@ -149,9 +219,14 @@ class Robot:
             assert self.program["check_wheels"]()
         self.x = self.y = self.heading = self.driven = 0.0
         self.trace.clear()
+        self.closest = 999.0
         problem = self.program["drive_path"]()
         self._stop("all")
         return problem
+
+    def face(self, eyes, mouth, words=""):
+        """What the screen list holds for this face."""
+        return tuple(self.program["dots"](eyes, mouth)), words
 
     def speed_between(self, a, b):
         """Average cm per second from a to b cm of driving."""

@@ -93,7 +93,11 @@ You can also use symbols. On paper, draw them in the line or next to it. In Draw
 
 Smoothness sets how far ahead the robot aims: higher makes wider curves but cuts corners more. It needs the latest `robot.py` on the robot.
 
-With Obstacles set to Stop and wait, the robot stops when something is close in front of it and goes on when the way is clear. It only sees what is straight ahead.
+With Obstacles set to Stop and wait, the robot stops when something is close in front of it, blinks the lights around its eyes, and goes on when the way is clear. It only sees what is straight ahead.
+
+With Obstacles set to Drive around, it backs up 10 cm, turns 90 degrees, drives around the obstacle and goes back to the line. It takes the side where the line goes on, or the other side if that one is blocked. This needs Smooth driving, about 50 cm of free space beside the line and an obstacle up to about 20 cm wide. If the line ends at the obstacle, it waits. If it finds no way around, it stops. It can miss things that stand right after a corner.
+
+While it drives, the robot's screen shows a face instead of text: happy when driving, surprised and blinking at an obstacle, eyes closed at a switch, laughing at the end, and sad if it gets lost. Button A always stops it.
 
 The robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
 

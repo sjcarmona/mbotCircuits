@@ -22,7 +22,7 @@ function makeLinks() {
   const out = {};
   for (const name in Examples) {
     const seen = read(Examples[name]()), { moves, actions } = plan(seen);
-    out[name] = R.robotLink('192.168.1.50', moves, 1, seen.traced.closed, true, 30, 8, true, actions, 0);
+    out[name] = R.robotLink('192.168.1.50', moves, 1, seen.traced.closed, true, 30, 8, 1, actions, 0);
   }
   return out;
 }

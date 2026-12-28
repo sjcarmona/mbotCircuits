@@ -99,7 +99,9 @@ With Obstacles set to Drive around, it backs up 10 cm, turns 90 degrees, drives 
 
 While it drives, the robot's screen shows a face instead of text: happy when driving, surprised and blinking at an obstacle, eyes closed at a switch, laughing at the end, and sad if it gets lost. Button A always stops it.
 
-The robot checks its wheels before the first drive: 20 cm forward and back, then one full spin. It saves the result. Push the joystick down to check again. It also keeps the last path, so B still works after switching it off, even without Wi-Fi. It steers by measuring how far each wheel has turned.
+Before the very first drive, the robot does a short [wheel check](#troubleshooting): leave about 40 cm free in front of it.
+
+The robot keeps the last path, so B still works after switching it off, even without Wi-Fi.
 
 The photo is processed in the browser and is not uploaded.
 
@@ -117,6 +119,18 @@ It doesn't try every possible combination, so the result is a good main route, n
 With Draw here, steps 1 and 2 aren't needed.
 
 The [wiki](https://github.com/sjcarmona/mbotCircuits/wiki) explains each step in detail, with pictures, including [how the robot steers along the path](https://github.com/sjcarmona/mbotCircuits/wiki/Steering-along-the-path).
+
+## Troubleshooting
+
+**The robot drifts off the line.** Set Speed to a slower value first. If it still drifts, repeat the wheel check:
+
+1. Put the robot on the floor where you will drive, with about 40 cm free in front. It doesn't look for obstacles during the check.
+2. When the screen shows the robot's address, push the joystick down and take your hand away.
+3. The robot drives 20 cm forward, 20 cm back, and turns once all the way around. Wait for "Wheels OK".
+
+**What is the wheel check for?** Mostly for accurate turns. The robot works out its direction by comparing how far its two wheels have turned, and for that it needs the distance between them. In practice this depends a little on how the tires grip your floor, and a small error adds up at every bend. The robot saves the result, so it checks by itself only once. It uses its own built-in moves as the ruler, so it can't tell if its 20 cm are really 20 cm.
+
+**The screen shows "Wheel check failed".** Make sure the wheels turn freely and don't slip, then try again.
 
 ## What it can't do
 
